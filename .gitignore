@@ -1,7 +1,103 @@
+# Dependencies
 node_modules/
+.pnp
+.pnp.*
+
+# Build & TypeScript outputs
 dist/
-coverage/
+build/
+out/
+.vite/
+.cache/
 *.tsbuildinfo
+
+# Atlassian Forge local artifacts
+.forge/
+manifest.local.yml
+manifest.*.local.yml
+forge-debug.log*
+
+# Environment variables & secrets
 .env
 .env.*
 !.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.secret.*
+secrets/
+
+# Logs & runtime files
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.pid
+*.seed
+*.pid.lock
+
+# Testing & coverage
+coverage/
+.nyc_output/
+.vitest/
+test-results/
+playwright-report/
+blob-report/
+junit.xml
+
+# Linter & formatter caches
+.eslintcache
+.stylelintcache
+.prettiercache
+
+# Local databases & mock state
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+
+# Temporary, backup & patch files
+tmp/
+temp/
+.tmp/
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+*.orig
+
+# IDE & editor files
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/launch.json
+.idea/
+*.iml
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sublime-workspace
+.history/
+
+# OS generated files
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+#plans
+frontend_plan.md
