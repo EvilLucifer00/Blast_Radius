@@ -9,7 +9,8 @@ modules:
   rovo:agent:
     - key: radius-agent
       name: Radius
-      description: Investigates software changes, explains contract evidence and simulates safer proposals.
+      description: Investigates software changes, explains contract evidence and
+        simulates safer proposals.
       prompt: resource:agent-resources;prompts/radius.txt
       conversationStarters:
         - Investigate the current Jira change
@@ -42,7 +43,8 @@ modules:
       name: Discover related work
       function: related-work
       actionVerb: GET
-      description: Read viewer-visible Jira relationships and their direction. Links alone do not confirm API failures.
+      description: Read viewer-visible Jira relationships and their direction. Links
+        alone do not confirm API failures.
       inputs:
         issueKey:
           title: issueKey
@@ -80,7 +82,8 @@ modules:
           title: scenario
           type: string
           required: true
-          description: One of RESTORE_REMOVED_FIELDS, RESTORE_ORIGINAL_TYPES or RESTORE_BASELINE
+          description: One of RESTORE_REMOVED_FIELDS, RESTORE_ORIGINAL_TYPES or
+            RESTORE_BASELINE
     - key: prepare-mitigation
       name: Prepare mitigation plan
       function: mitigation
@@ -96,7 +99,8 @@ modules:
           title: scenario
           type: string
           required: false
-          description: One of RESTORE_REMOVED_FIELDS, RESTORE_ORIGINAL_TYPES or RESTORE_BASELINE
+          description: One of RESTORE_REMOVED_FIELDS, RESTORE_ORIGINAL_TYPES or
+            RESTORE_BASELINE
   function:
     - key: issue-panel-resolver
       handler: index.handler
@@ -136,3 +140,4 @@ app:
       - regression
       - dependency
       - simulation
+  id: ari:cloud:ecosystem::app/bd89e183-c93d-41f5-9eb5-43586df60ff0
