@@ -14,7 +14,7 @@
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
-    "@forge/api": "^5.0.0",
+    "@forge/api": "8.6.1",
     "@forge/bridge": "^5.0.0",
     "@forge/resolver": "^1.6.0",
     "react": "^19.0.0",

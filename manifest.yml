@@ -9,8 +9,12 @@ modules:
   rovo:agent:
     - key: radius-agent
       name: Radius
-      description: Investigates software changes and compares contract alternatives.
+      description: Investigates software changes, explains contract evidence and simulates safer proposals.
       prompt: resource:agent-resources;prompts/radius.txt
+      conversationStarters:
+        - Investigate the current Jira change
+        - Explain the most critical finding
+        - Simulate restoring removed response fields
       actions:
         - investigate-change
         - discover-related-work
@@ -38,7 +42,7 @@ modules:
       name: Discover related work
       function: related-work
       actionVerb: GET
-      description: Read viewer-visible Jira relationships and their direction.
+      description: Read viewer-visible Jira relationships and their direction. Links alone do not confirm API failures.
       inputs:
         issueKey:
           title: issueKey
