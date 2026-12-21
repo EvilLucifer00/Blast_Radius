@@ -1,0 +1,89 @@
+import type {
+  AnalysisId, AnalysisResult, AuthorizedIssue, Comparison, Coverage, EvidenceResult,
+  FindingId, IssueKey, Proposal, RelatedWorkResult, Scenario, Snapshot, TaskPreview,
+} from "./models";
+
+export type FailureCode =
+  | "INVALID_INPUT"
+  | "PROPOSAL_REQUIRED"
+  | "SNAPSHOT_REQUIRED"
+  | "STALE_ANALYSIS"
+  | "RESOURCE_UNAVAILABLE"
+  | "RATE_LIMITED"
+  | "INTEGRATION_UNAVAILABLE"
+  | "INTERNAL_ERROR";
+
+export type Failure = {
+  readonly status: "INPUT_REQUIRED" | "ERROR";
+  readonly code: FailureCode;
+  readonly message: string;
+  readonly retryable: boolean;
+};
+
+export type Observation<T> =
+  | { readonly status: "OK" | "PARTIAL"; readonly data: T; readonly coverage: Coverage; readonly truncated: boolean }
+  | Failure;
+
+export interface Operation<Input, Output> {
+  input: Input;
+  output: Observation<Output>;
+}
+
+export interface Preview {
+  readonly tasks: readonly TaskPreview[];
+  readonly approvalRequired: true;
+  readonly createdIssues: readonly [];
+}
+
+export interface ScenarioInput {
+  readonly analysisId: AnalysisId;
+  readonly scenario: Scenario;
+}
+
+export interface Investigation {
+  readonly issue: AuthorizedIssue;
+  readonly analysisId: AnalysisId | null;
+  readonly proposalVersion: string;
+  readonly result: AnalysisResult;
+  readonly nextStep?: string;
+}
+
+export interface Simulation {
+  readonly mode: "SIMULATION";
+  readonly comparison: Comparison;
+}
+
+/** Validated action arguments. Forge invocation context is handled separately. */
+export interface ActionApi {
+  "investigate-change": Operation<{ issueKey: IssueKey; analysisId?: AnalysisId }, Investigation>;
+  "discover-related-work": Operation<{ issueKey: IssueKey }, RelatedWorkResult & { totalRetrieved: number }>;
+  "get-regression-evidence": Operation<{ analysisId: AnalysisId; findingId: FindingId }, EvidenceResult>;
+  "simulate-change": Operation<ScenarioInput, Simulation>;
+  "prepare-mitigation": Operation<{ analysisId: AnalysisId; scenario?: Scenario }, Preview>;
+}
+
+/** Resolver names and payloads shared by the frontend and backend. */
+export interface IssuePanelApi {
+  getLatestAnalysis: Operation<{ issueKey: IssueKey }, Snapshot | null>;
+  analyzeChange: Operation<{ proposal: Proposal }, Snapshot>;
+  getEvidence: ActionApi["get-regression-evidence"];
+  simulateChange: ActionApi["simulate-change"];
+  prepareMitigation: ActionApi["prepare-mitigation"];
+  commitMitigation: Operation<
+    { analysisId: AnalysisId; scenario?: Scenario; findingIds: readonly FindingId[]; approvalId: string },
+    { readonly createdIssueKeys: readonly IssueKey[] }
+  >;
+}
+
+type Endpoint = { input: unknown; output: unknown };
+
+export type Handlers<Api extends { [Key in keyof Api]: Endpoint }> = {
+  [Key in keyof Api]: (input: Api[Key]["input"]) => Promise<Api[Key]["output"]>;
+};
+
+export type Invoke<Api extends { [Key in keyof Api]: Endpoint }> = <Key extends keyof Api>(
+  key: Key,
+  input: Api[Key]["input"],
+) => Promise<Api[Key]["output"]>;
+
+export const radiusAgent = { name: "Radius", key: "radius-agent" } as const;

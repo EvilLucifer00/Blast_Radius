@@ -1,0 +1,134 @@
+# Draft. Add the real app ID and implement referenced handlers and assets before Forge lint.
+modules:
+  jira:issuePanel:
+    - key: blastradius-issue-panel
+      title: BlastRadius
+      resource: issue-panel
+      resolver:
+        function: issue-panel-resolver
+  rovo:agent:
+    - key: radius-agent
+      name: Radius
+      description: Investigates software changes and compares contract alternatives.
+      prompt: resource:agent-resources;prompts/radius.txt
+      actions:
+        - investigate-change
+        - discover-related-work
+        - get-regression-evidence
+        - simulate-change
+        - prepare-mitigation
+  action:
+    - key: investigate-change
+      name: Investigate software change
+      function: investigate
+      actionVerb: GET
+      description: Evaluate an authorized Jira proposal or saved analysis.
+      inputs:
+        issueKey:
+          title: issueKey
+          type: string
+          required: true
+          description: Jira issue key
+        analysisId:
+          title: analysisId
+          type: string
+          required: false
+          description: Retrievable BlastRadius analysis ID
+    - key: discover-related-work
+      name: Discover related work
+      function: related-work
+      actionVerb: GET
+      description: Read viewer-visible Jira relationships and their direction.
+      inputs:
+        issueKey:
+          title: issueKey
+          type: string
+          required: true
+          description: Jira issue key
+    - key: get-regression-evidence
+      name: Get regression evidence
+      function: evidence
+      actionVerb: GET
+      description: Read authorized evidence for a finding in a saved analysis.
+      inputs:
+        analysisId:
+          title: analysisId
+          type: string
+          required: true
+          description: Retrievable BlastRadius analysis ID
+        findingId:
+          title: findingId
+          type: string
+          required: true
+          description: Finding ID from the selected analysis
+    - key: simulate-change
+      name: Simulate a contract alternative
+      function: simulate
+      actionVerb: GET
+      description: Compare a supported scenario against a saved analysis.
+      inputs:
+        analysisId:
+          title: analysisId
+          type: string
+          required: true
+          description: Retrievable BlastRadius analysis ID
+        scenario:
+          title: scenario
+          type: string
+          required: true
+          description: One of RESTORE_REMOVED_FIELDS, RESTORE_ORIGINAL_TYPES or RESTORE_BASELINE
+    - key: prepare-mitigation
+      name: Prepare mitigation plan
+      function: mitigation
+      actionVerb: GET
+      description: Preview tasks for human review in BlastRadius.
+      inputs:
+        analysisId:
+          title: analysisId
+          type: string
+          required: true
+          description: Retrievable BlastRadius analysis ID
+        scenario:
+          title: scenario
+          type: string
+          required: false
+          description: One of RESTORE_REMOVED_FIELDS, RESTORE_ORIGINAL_TYPES or RESTORE_BASELINE
+  function:
+    - key: issue-panel-resolver
+      handler: index.handler
+    - key: investigate
+      handler: index.investigateChange
+    - key: related-work
+      handler: index.discoverRelatedWork
+    - key: evidence
+      handler: index.getRegressionEvidence
+    - key: simulate
+      handler: index.simulateChange
+    - key: mitigation
+      handler: index.prepareMitigation
+  rovo:mcp:
+    - key: blastradius-mcp
+      name: BlastRadius Engineering Tools
+      tools:
+        - investigate-change
+        - discover-related-work
+        - get-regression-evidence
+        - simulate-change
+resources:
+  - key: issue-panel
+    path: dist/frontend
+  - key: agent-resources
+    path: resources/agents
+permissions:
+  scopes:
+    - read:graph:issue:jira
+app:
+  runtime:
+    name: nodejs22.x
+  rovo:
+    tag: radius
+    description: Investigate API regressions and simulate safer changes.
+    keywords:
+      - regression
+      - dependency
+      - simulation

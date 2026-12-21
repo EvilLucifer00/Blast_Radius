@@ -1,0 +1,8 @@
+# Member 1 uses TypeScript and Atlassian Forge. Install JavaScript dependencies with npm.
+# This file records setup requirements for the requested manual environment setup.
+# No Python packages are required.
+
+# Toolchain: Node.js, npm, and the Atlassian Forge CLI (@forge/cli).
+# Runtime npm dependencies: @forge/api, zod.
+# Development npm dependencies: typescript, vitest, @types/node.
+# Match Node.js and @types/node to the shared app's Forge runtime when it is available.
