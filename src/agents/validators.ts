@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Scenario } from "../shared/models";
+import type { ActionEvent } from "../shared/ports";
 import { ActionError } from "./types";
 
 const unsafeKeys = new Set(["__proto__", "constructor", "prototype"]);
@@ -19,18 +20,53 @@ export const inputs = {
   mitigate: z.strictObject({ analysisId: key, scenario: scenario.optional() }),
 };
 
-export function parseInputs<T>(schema: z.ZodType<T>, input: unknown): T {
-  if (input === null || typeof input !== "object" || Object.getPrototypeOf(input) !== Object.prototype) {
-    throw new ActionError("INVALID_INPUT");
+type InputDiagnostic = NonNullable<ActionEvent["inputDiagnostic"]>;
+
+export class InvalidActionInput extends ActionError {
+  constructor(readonly diagnostic: InputDiagnostic) {
+    super("INVALID_INPUT");
   }
-  const fields: Record<string, unknown> = Object.fromEntries(Object.entries(input));
-  for (const name of Object.keys(fields)) {
-    if (unsafeKeys.has(name)) throw new ActionError("INVALID_INPUT");
+}
+
+function valueType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+export function parseInputs<T>(schema: z.ZodType<T>, input: unknown, source: "direct" | "forge"): T {
+  const declared = schema instanceof z.ZodObject ? Object.keys(schema.shape) : [];
+  function invalid(reason: InputDiagnostic["reason"], issues: readonly z.core.$ZodIssue[] = []) {
+    const record = input !== null && typeof input === "object" ? input : {};
+    // Only names from the application's schema may appear in logs. Never copy values or Zod messages.
+    const fieldTypes = Object.fromEntries(declared.map(name => {
+      const descriptor = Object.getOwnPropertyDescriptor(record, name);
+      return [name, descriptor ? ("value" in descriptor ? valueType(descriptor.value) : "accessor") : "missing"];
+    }));
+    return new InvalidActionInput({
+      reason, payloadType: valueType(input), fieldTypes,
+      unexpectedFieldCount: Object.keys(record).filter(name => name !== "context" && !declared.includes(name)).length,
+      issues: issues.map(({ code, path }) => {
+        const field = path[0];
+        return typeof field === "string" && declared.includes(field) ? { code, field } : { code };
+      }),
+    });
   }
-  // Optional Jira surface context is an issue hint only. Authorization uses Forge's second argument.
-  delete fields.context;
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw invalid("payload_type");
+  }
+  if (Object.getPrototypeOf(input) !== Object.prototype) {
+    throw invalid("object_prototype");
+  }
+  const fields: Record<string, unknown> = {};
+  for (const name of Object.keys(input)) {
+    if (unsafeKeys.has(name)) throw invalid("unsafe_key");
+    // Forge can attach top-level metadata. Only action arguments enter the backend.
+    if (name === "context" || (source === "forge" && !declared.includes(name))) continue;
+    fields[name] = (input as Record<string, unknown>)[name];
+  }
   const parsed = schema.safeParse(fields);
-  if (!parsed.success) throw new ActionError("INVALID_INPUT");
+  if (!parsed.success) throw invalid("schema", parsed.error.issues);
   return parsed.data;
 }
 
@@ -54,6 +90,7 @@ const finding = z.strictObject({
 const reference = z.strictObject({
   id: key, source: z.enum(["JIRA", "CONFLUENCE", "TEAMWORK_GRAPH", "JSM", "CONTRACT", "DEMO"]),
   sourceId: z.string().min(1).max(256), version, title: text,
+  retrievedAt: text.optional(), href: text.optional(),
 });
 const result = z.strictObject({
   risk: z.strictObject({

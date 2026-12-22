@@ -6,6 +6,7 @@ import type {
   EvidenceReference as SharedEvidenceRef,
   EvidenceResult as SharedEvidenceResult,
   Finding as SharedFinding,
+  JiraRelatedWork,
   Proposal as SharedProposal,
   RelatedWorkResult,
   Severity as SharedSeverity,
@@ -106,6 +107,10 @@ export function toSharedEvidence(ev: Evidence): SharedEvidenceRef {
     sourceId: configured ? `${ev.source}:${ev.id}` : ev.sourceId,
     version: ev.version ?? "unversioned",
     title: ev.title,
+    ...((ev.source === "TEAMWORK_GRAPH" || (ev.source === "JIRA" && ev.id.startsWith("jira-link:"))) && {
+      retrievedAt: ev.retrievedAt,
+      ...(ev.url && { href: ev.url }),
+    }),
   };
 }
 
@@ -192,8 +197,9 @@ export function adaptMember1GraphProvider(
 ): BackendTeamworkGraphProvider {
   async function getRelatedWork(issueKey: string) {
     const result = await provider.getRelatedWorkItems(issueKey);
-    return { complete: result.complete, warnings: result.warnings, items: result.items.map(item => ({
+    return { complete: result.complete, warnings: result.warnings, retrievedAt: result.retrievedAt, items: result.items.map(item => ({
       key: item.ari, title: `${item.relationship}: ${item.title}`,
+      ...(item.issueKey && { url: `/browse/${encodeURIComponent(item.issueKey)}` }),
     })) };
   }
   return {
@@ -223,6 +229,26 @@ export function createMember1BackendPort(deps: {
     async getJiraIssue(issueKey: string): Promise<AuthorizedIssue> {
       const issue = await deps.jira.getJiraIssue(issueKey);
       return { id: issue.id, key: issue.key, version: issue.updatedAt };
+    },
+
+    async getJiraIssueLinks(issueKey) {
+      const issue = await deps.jira.getJiraIssue(issueKey);
+      if (issue.key !== issueKey) throw new AppError("ACCESS_DENIED", "Issue unavailable.");
+      const links = issue.links.filter(link => link.key !== issue.key && link.type.trim());
+      const keys = [...new Set(links.map(link => link.key))];
+      const visibleIssues = await deps.jira.getLinkedIssues(keys.slice(0, 25));
+      const visibleByKey = new Map(visibleIssues.map(item => [item.key, item]));
+      const items = new Map<string, JiraRelatedWork>();
+      for (const link of links) {
+        const linked = visibleByKey.get(link.key);
+        if (!linked) continue;
+        const relationship = link.type.trim().slice(0, 128);
+        items.set(JSON.stringify([linked.key, relationship, link.direction]), {
+          issueKey: linked.key, title: linked.summary.trim().slice(0, 240) || linked.key,
+          relationship, direction: link.direction, source: "JIRA",
+        });
+      }
+      return { items: [...items.values()].slice(0, 75), truncated: keys.length > 25 || items.size > 75 };
     },
 
     async getLatestAuthorizedAnalysis(issueKey: string): Promise<SharedSnapshot | null> {
@@ -272,6 +298,7 @@ export function createMember1BackendPort(deps: {
           sourceId: item.ari,
           title: `${item.relationship}: ${item.title}`,
           retrievedAt: graph.retrievedAt,
+          ...(item.issueKey && { url: `/browse/${encodeURIComponent(item.issueKey)}` }),
         });
       }
       if (!graph.complete) {

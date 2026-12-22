@@ -1,6 +1,6 @@
 import type {
   AnalysisId, AnalysisResult, AuthorizedIssue, Comparison, Coverage, EvidenceResult,
-  FindingId, IssueKey, Proposal, RelatedWorkResult, Scenario, Snapshot, TaskPreview,
+  FindingId, IssueKey, JiraRelatedWork, Proposal, RelatedWork, RelatedWorkResult, Scenario, Snapshot, TaskPreview,
 } from "./models";
 
 export type FailureCode =
@@ -79,7 +79,9 @@ export interface MitigationCreation {
 /** Validated action arguments. Forge invocation context is handled separately. */
 export interface ActionApi {
   "investigate-change": Operation<{ issueKey: IssueKey; analysisId?: AnalysisId }, Investigation>;
-  "discover-related-work": Operation<{ issueKey: IssueKey }, RelatedWorkResult & { totalRetrieved: number }>;
+  "discover-related-work": Operation<{ issueKey: IssueKey }, Omit<RelatedWorkResult, "items"> & {
+    items: readonly (RelatedWork | JiraRelatedWork)[]; totalRetrieved: number;
+  }>;
   "get-regression-evidence": Operation<{ analysisId: AnalysisId; findingId: FindingId }, EvidenceResult>;
   "simulate-change": Operation<ScenarioInput, Simulation>;
   "prepare-mitigation": Operation<{ analysisId: AnalysisId; scenario?: Scenario }, Preview>;

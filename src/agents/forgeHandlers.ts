@@ -65,7 +65,7 @@ export function createForgeHandlers(deps: ForgeDependencies) {
         cloudId: scope.cloudId, issues: backend, transport: deps.graphTransport,
         budgetMs: Math.max(0, Math.min(4_000, installation.remainingMs - 750)),
       });
-      return createActions({ backend, graph, logger: deps.logger }, requestId)[operation](payload);
+      return createActions({ backend, graph, logger: deps.logger }, requestId)[operation](payload, "forge");
     };
   }
   return {

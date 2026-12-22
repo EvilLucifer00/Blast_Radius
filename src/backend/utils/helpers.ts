@@ -4,6 +4,10 @@ import { STORAGE_LIMITS } from "../config/graph.config";
 export function graphEvidenceId(ari: string, label: string): string {
   return `twg:${createHash("sha256").update(ari).update("\0").update(label).digest("hex").slice(0, 32)}`;
 }
+
+export function jiraLinkEvidenceId(issueKey: string, direction: string, relationship: string): string {
+  return `jira-link:${createHash("sha256").update(issueKey).update("\0").update(direction).update("\0").update(relationship).digest("hex").slice(0, 32)}`;
+}
 export const KVS_KEY_REGEX = /^(?!\s+$)[a-zA-Z0-9:._\s#-]+$/;
 
 export function isValidKvsKey(key: string): boolean {

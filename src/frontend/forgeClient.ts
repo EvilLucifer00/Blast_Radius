@@ -23,6 +23,7 @@ const wireFinding = z.object({
 });
 const wireEvidence = z.object({
   id, source: z.enum(["JIRA", "CONFLUENCE", "TEAMWORK_GRAPH", "JSM", "CONTRACT", "DEMO"]), sourceId: text, version: text, title: text,
+  retrievedAt: text.optional(), href: text.optional(),
 });
 const risk = z.object({
   score, level: text, breakdown: z.record(z.string(), z.number().nullable()), evaluatedWeight: z.number().optional(),
@@ -67,7 +68,9 @@ const findingFromWire = ({ consumerId, field: name, ...finding }: z.infer<typeof
   ...finding, title: finding.type.replaceAll("_", " "), severity: finding.severity.toUpperCase(),
   ...(consumerId === undefined ? {} : { consumerId }), ...(name === undefined ? {} : { field: name }),
 });
-const sourceFromWire = ({ sourceId, ...source }: z.infer<typeof wireEvidence>) => ({ ...source, ref: sourceId });
+const sourceFromWire = ({ sourceId, href, retrievedAt, ...source }: z.infer<typeof wireEvidence>) => ({
+  ...source, ref: sourceId, ...(href && { href }), ...(retrievedAt && { retrievedAt }),
+});
 
 type WireInvoke = <K extends keyof IssuePanelApi>(key: K, input: IssuePanelApi[K]["input"]) => Promise<unknown>;
 export function forgeClient(invoke: WireInvoke): Client {

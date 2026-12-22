@@ -16,7 +16,7 @@ export function createActions(deps: AgentDependencies, requestId?: string) {
     "investigate-change": wrapAction("investigate-change", inputs.investigate, logger,
       makeInvestigateChange(service), requestId, data => data.result.totalVisibleFindings),
     "discover-related-work": wrapAction("discover-related-work", inputs.related, logger,
-      makeDiscoverRelatedWork(service), requestId, data => data.totalRetrieved),
+      makeDiscoverRelatedWork(service, deps.backend), requestId, data => data.totalRetrieved),
     "get-regression-evidence": wrapAction("get-regression-evidence", inputs.evidence, logger,
       makeGetRegressionEvidence(service, deps.backend), requestId, data => data.totalVisibleSources),
     "simulate-change": wrapAction("simulate-change", inputs.simulate, logger,

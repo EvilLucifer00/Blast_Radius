@@ -90,6 +90,8 @@ export const contextKey = (context: unknown): string | null => {
   return typeof key === "string" && issueKeyPattern.test(key) ? key : null;
 };
 export function sourceTarget(source: Evidence): string | null {
+  if (source.source === "TEAMWORK_GRAPH" && source.href?.startsWith("/browse/") &&
+    issueKeyPattern.test(source.href.slice("/browse/".length))) return source.href;
   if (source.source === "JIRA" && source.ref && issueKeyPattern.test(source.ref)) {
     return "/browse/" + encodeURIComponent(source.ref);
   }

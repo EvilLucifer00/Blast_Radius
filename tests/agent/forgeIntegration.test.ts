@@ -33,7 +33,7 @@ describe("Forge composition and shared action references", () => {
         status: 200,
         json: async () => ({ data: { jiraWorkItemHierarchy: {
           edges: variables.kinds.includes("BLOCKS") ? [
-            { node: { id: "ari:cloud:jira:installed-site:issue/71002", title: "Linked change" } },
+            { node: { id: "ari:cloud:jira:installed-site:issue/71002", summary: "Linked change" } },
           ] : [],
           pageInfo: { hasNextPage: false, endCursor: null },
         } } }),
@@ -54,6 +54,26 @@ describe("Forge composition and shared action references", () => {
     expect(deps.logger.record).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: binderScope?.requestId }));
     expect(deps.logger.record).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(deps.logger.record.mock.calls)).not.toMatch(/FINPAY|trusted-viewer|Linked change/);
+  });
+
+  it("retrieves and simulates a saved analysis through Forge with extra top-level metadata", async () => {
+    const deps = createAgentMocks();
+    deps.backend.getAuthorizedSnapshot.mockResolvedValue(snapshot);
+    deps.backend.getJiraIssue.mockResolvedValue(testIssue);
+    deps.backend.simulateReadOnly.mockResolvedValue({
+      before: snapshot.result, after: snapshot.result, remaining: snapshot.result.findings,
+      resolved: [], introduced: [], comparableCoverage: true, riskReduction: 0,
+    });
+    const handlers = createForgeHandlers({ installation, bindBackend: () => deps.backend,
+      graphTransport: vi.fn<GraphTransport>(), logger: deps.logger });
+    const args = { analysisId: snapshot.analysisId, metadataFromHost: { accountId: "untrusted" } };
+    expect(await handlers.investigateChange({ ...payload, ...args }, viewer))
+      .toMatchObject({ status: "OK", data: { analysisId: snapshot.analysisId } });
+    expect(await handlers.simulateChange({ ...args, scenario: "RESTORE_REMOVED_FIELDS" }, viewer))
+      .toMatchObject({ status: "OK", data: { analysisId: snapshot.analysisId, mode: "SIMULATION" } });
+    expect(await handlers.investigateChange({ ...args, context: { issueKey: testIssue.key } }, viewer))
+      .toMatchObject({ code: "INVALID_INPUT" });
+    expect(deps.backend.getAuthorizedSnapshot).toHaveBeenCalledTimes(2);
   });
 
   it("refuses forged identities and ambiguous installations without binding the backend", async () => {

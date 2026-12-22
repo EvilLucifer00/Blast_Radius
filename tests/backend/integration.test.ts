@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { composeBackend } from "../../src/backend/index";
 import { adaptMember1GraphProvider } from "../../src/backend/adapters/member1.adapter";
 import { createActions } from "../../src/agents/createActions";
+import { createTeamworkGraphProvider } from "../../src/integrations/teamwork-graph/provider";
+import { unsupportedRelationshipQuery } from "../../src/integrations/teamwork-graph/types";
 import { forgeClient } from "../../src/frontend/forgeClient";
 import { adfToText, extractAdfCodeBlocks, textToAdf } from "../../src/backend/integrations/adf";
 import { createConfluenceClient } from "../../src/backend/integrations/confluence.client";
@@ -303,6 +305,7 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
     extraRequiredField?: boolean;
     panelAccountId?: string;
     graph?: boolean;
+    customGraph?: Parameters<typeof adaptMember1GraphProvider>[0];
   }) {
     const kvs = createInMemoryKvs();
     const createdIssues: { key: string; body: Record<string, unknown> }[] = [];
@@ -325,6 +328,9 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
       }
       if (path.startsWith("/rest/api/3/issue/10043?")) {
         return relatedVisible ? jsonResponse(200, { ...makeJiraIssuePayload(), id: "10043", key: "PAY-143" }) : jsonResponse(403, {});
+      }
+      if (path.startsWith("/rest/api/3/issue/PAY-200?")) {
+        return relatedVisible ? jsonResponse(200, { ...makeJiraIssuePayload({ summary: "Refund follow-up" }), id: "10200", key: "PAY-200" }) : jsonResponse(403, {});
       }
       const created = /^\/rest\/api\/3\/issue\/(PAY-\d+)\?/.exec(path)?.[1];
       if (created && createdIssues.some(issue => issue.key === created)) {
@@ -369,6 +375,11 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
       }
       if (path === "/rest/api/3/search/jql" && init?.method === "POST") {
         const body = JSON.parse(init.body ?? "{}") as { jql?: string };
+        if (body.jql === "key in (PAY-200)") {
+          return jsonResponse(200, { issues: relatedVisible ? [{
+            ...makeJiraIssuePayload({ summary: "Refund follow-up" }), id: "10200", key: "PAY-200",
+          }] : [], isLast: true });
+        }
         const labelMatch = /labels = "([^"]+)"/.exec(body.jql ?? "");
         const targetLabel = labelMatch?.[1];
         const hits = createdIssues
@@ -412,7 +423,9 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
       confluenceTransport,
       logger: createNoopLogger(),
       now: () => DEMO_NOW,
-      ...(options?.graph && { teamworkGraph: adaptMember1GraphProvider(graph) }),
+      ...(options?.customGraph
+        ? { teamworkGraph: adaptMember1GraphProvider(options.customGraph) }
+        : options?.graph && { teamworkGraph: adaptMember1GraphProvider(graph) }),
     };
     const backend = composeBackend({ ...backendOptions, ...(options?.panelAccountId && { panelAccountId: options.panelAccountId }) });
 
@@ -434,6 +447,82 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
       },
     };
   }
+
+  it("returns viewer-visible Jira link direction when the signed Graph query is unimplemented", async () => {
+    const env = setupBackend();
+    const backend = env.backend.member1BackendPort;
+    let permittedGraph = false;
+    const graph = createTeamworkGraphProvider({
+      cloudId: "demo-cloud", issues: backend,
+      transport: async () => ({
+        status: 200,
+        json: async () => ({
+          data: { jiraWorkItemHierarchy: null },
+          errors: permittedGraph ? [
+            { message: "Not implemented", extensions: { statusCode: 400 } },
+            { extensions: { statusCode: 500 } },
+          ] : [{ message: "Forbidden", extensions: { statusCode: 403 } }],
+        }),
+      }),
+    });
+    const actions = createActions({ backend, graph, logger: { record: vi.fn() } });
+    const inputs = { issueKey: "PAY-142" };
+    expect(await actions["discover-related-work"](inputs)).toMatchObject({
+      status: "PARTIAL", data: { items: [], totalRetrieved: 0 },
+    });
+    permittedGraph = true;
+    expect(await actions["discover-related-work"](inputs)).toMatchObject({
+      status: "PARTIAL",
+      coverage: { complete: false, missingSources: ["TEAMWORK_GRAPH"] },
+      data: { totalRetrieved: 1, items: [{
+        issueKey: "PAY-200", title: "Refund follow-up", source: "JIRA", relationship: "blocks", direction: "outward",
+      }] },
+    });
+    env.hideRelatedIssue();
+    expect(await actions["discover-related-work"](inputs)).toMatchObject({
+      status: "PARTIAL", data: { items: [], totalRetrieved: 0 },
+    });
+  });
+
+  it("falls back to viewer-visible Jira links in analysis context and re-authorizes them on later reads", async () => {
+    const env = setupBackend({
+      customGraph: {
+        async getRelatedWorkItems() {
+          return {
+            items: [],
+            complete: false,
+            warnings: [unsupportedRelationshipQuery],
+            truncated: false,
+            retrievedAt: DEMO_NOW,
+          };
+        },
+      },
+    });
+    await env.backend.resolvers.loadDemo({ projectKey: "PAY" });
+    const client = forgeClient((key, input) => env.backend.issuePanelHandlers[key](input));
+    const context = await client.getIssueContext("PAY-142");
+    if (!context.ok || !context.data.proposal) throw new Error("Expected editable authorized baseline");
+    const review = await client.analyzeChange({ ...context.data.proposal, proposed: scenarioAContract });
+    if (!review.ok || !review.data.analysisId) throw new Error(JSON.stringify(review));
+    expect(review.data.coverage.complete).toBe(false);
+    expect(review.data.coverage.missingSources).toContain("TEAMWORK_GRAPH");
+    expect(review.data.coverage.warnings).toContain("Related work was checked in Jira issue links.");
+    expect(review.data.evidence).toContainEqual(expect.objectContaining({
+      id: expect.stringMatching(/^jira-link:/),
+      source: "JIRA",
+      title: "Outward (blocks): Refund follow-up",
+    }));
+
+    const actions = createActions({ backend: env.backend.member1BackendPort, graph: env.graph, logger: { record() {} } });
+    const analysisId = review.data.analysisId;
+    expect(await actions["investigate-change"]({ issueKey: "PAY-142", analysisId })).toMatchObject({
+      data: { analysisId },
+    });
+    env.hideRelatedIssue();
+    expect(await actions["investigate-change"]({ issueKey: "PAY-142", analysisId })).toMatchObject({
+      code: "RESOURCE_UNAVAILABLE",
+    });
+  });
 
   it("denies loadDemo and saveConfiguration for non-admins", async () => {
     const { backend } = setupBackend({ admin: false });

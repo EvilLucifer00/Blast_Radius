@@ -55,6 +55,26 @@ describe("Radius investigation and authorization", () => {
     expect(JSON.stringify(deps.logger.record.mock.calls)).not.toContain("forged");
   });
 
+  it("logs only declared field types and validation codes on input rejection", async () => {
+    const { actions, deps } = setup();
+    const response = await actions["investigate-change"]({
+      analysisId: { privateValue: "private-id" }, "private-key": "private-value",
+      context: { issueKey: "private-issue" },
+    });
+    expect(response).toMatchObject({ code: "INVALID_INPUT" });
+    expect(response).not.toHaveProperty("inputDiagnostic");
+    expect(deps.logger.record).toHaveBeenLastCalledWith(expect.objectContaining({
+      inputDiagnostic: {
+        reason: "schema", payloadType: "object", fieldTypes: { issueKey: "missing", analysisId: "object" },
+        unexpectedFieldCount: 1, issues: [
+          { field: "issueKey", code: "invalid_type" }, { field: "analysisId", code: "invalid_type" },
+          { code: "unrecognized_keys" },
+        ],
+      },
+    }));
+    expect(JSON.stringify(deps.logger.record.mock.calls)).not.toContain("private");
+  });
+
   it("fails closed for cross-issue, stale, and revoked issue reads", async () => {
     const { actions, deps } = setup();
     expect(await actions["investigate-change"]({ issueKey: "OTHER-1", analysisId })).toMatchObject({ code: "RESOURCE_UNAVAILABLE" });

@@ -42,6 +42,19 @@ function EvidenceCard({ source, host }: { source: Evidence; host: Host }) {
     {source.source === "TEST" && <p>Fixture coverage · {source.freshness ?? "Freshness not provided"}</p>}
   </article>;
 }
+export function ImpactMapRelatedWork({ review, host }: { review: Review; host: Host }) {
+  const sources = review.evidence.filter(
+    source => source.source === "TEAMWORK_GRAPH" || (source.source === "JIRA" && source.id.startsWith("jira-link:")),
+  );
+  const graphUnavailable = review.coverage.missingSources.includes("TEAMWORK_GRAPH");
+  if (!sources.length && !graphUnavailable) return null;
+  return <section className="stack" aria-label="Related Jira work">
+    <h2>Related Jira work</h2>
+    {graphUnavailable && <p className="notice">Teamwork Graph coverage is incomplete.</p>}
+    {sources.length > 0 && <p>Jira relationships provide context for the change. Risk findings use contract evidence.</p>}
+    {sources.map(source => <EvidenceCard key={source.id} source={source} host={host} />)}
+  </section>;
+}
 export function EvidencePanel({ review, finding, controller, host }: {
   review: Review; finding: Finding | undefined; controller: Controller; host: Host;
 }) {

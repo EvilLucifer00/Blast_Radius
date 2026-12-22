@@ -90,8 +90,10 @@ export function createAuthorizationService(params: {
   async function assertCanReadGraphEvidence(evidence: readonly Evidence[]): Promise<void> {
     const related = new Set<string>();
     for (const item of evidence) {
-      if (item.source !== "TEAMWORK_GRAPH") continue;
-      const ari = /^ari:cloud:jira:[a-zA-Z0-9-]{1,128}:issue\/([0-9]{1,64})$/.exec(item.sourceId);
+      const isGraph = item.source === "TEAMWORK_GRAPH";
+      const isJiraLink = item.source === "JIRA" && item.id.startsWith("jira-link:");
+      if (!isGraph && !isJiraLink) continue;
+      const ari = isGraph ? /^ari:cloud:jira:[a-zA-Z0-9-]{1,128}:issue\/([0-9]{1,64})$/.exec(item.sourceId) : null;
       if (ari?.[1]) related.add(ari[1]);
       else if (/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(item.sourceId)) related.add(item.sourceId);
       else throw new AppError("ACCESS_DENIED", "Stored graph evidence cannot be authorized.");

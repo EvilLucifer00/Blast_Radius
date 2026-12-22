@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { relatedWorkQuery } from "./queries";
+import { summarizeGraphError } from "./responseDiagnostics";
+import { unsupportedRelationshipQuery } from "./types";
 import type { GraphTransport, GraphVariables } from "./types";
 
 const connection = z.object({
@@ -36,8 +38,19 @@ export async function readPage(transport: GraphTransport, variables: GraphVariab
     const parsed = responseSchema.safeParse(body);
     if (!parsed.success) throw new GraphReadError("Teamwork Graph returned an invalid page.");
     const page = parsed.data.data?.jiraWorkItemHierarchy;
-    const partial = Boolean(parsed.data.errors?.length);
-    if (!page) throw new GraphReadError(partial ? "Teamwork Graph reported query errors." : "Teamwork Graph returned an invalid page.");
+    const errors = parsed.data.errors ?? [];
+    const partial = errors.length > 0;
+    if (!page) {
+      const diagnostics = errors.map(summarizeGraphError);
+      if (diagnostics.some(error => error.status === 401 || error.status === 403)) {
+        throw new GraphReadError("Teamwork Graph access was denied.");
+      }
+      if (diagnostics.some(error => error.status === 429)) throw new GraphReadError("Teamwork Graph rate limited the request.");
+      if (diagnostics.some(error => error.status === 501 || /not implemented|unsupported relationship|relationship(?: type)? (?:is )?not supported/i.test(error.message))) {
+        throw new GraphReadError(unsupportedRelationshipQuery);
+      }
+      throw new GraphReadError(partial ? "Teamwork Graph reported query errors." : "Teamwork Graph returned an invalid page.");
+    }
     return { ...page, partial };
   }
   try {

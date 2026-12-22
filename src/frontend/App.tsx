@@ -6,7 +6,7 @@ import { useReviewController } from "./reviewController";
 import { ProposalEditor } from "./proposal";
 import { Overview, RiskSummary } from "./Overview";
 import { ImpactMap } from "./graph";
-import { EvidencePanel } from "./EvidencePanel";
+import { EvidencePanel, ImpactMapRelatedWork } from "./EvidencePanel";
 import { SimulationPanel } from "./SimulationPanel";
 import { MitigationPanel } from "./MitigationPanel";
 
@@ -166,8 +166,11 @@ function IssuePanel({ client, host, issueKey }: { client: Client; host: Host; is
         {label === "Overview" && <Overview review={review} selected={selected} choose={controller.select}
           path={() => changeTab("Impact map")} sources={() => changeTab("Evidence")}
           radius={controller.saved && selected ? () => void radius(selected.id) : undefined} />}
-        {label === "Impact map" && <PanelBoundary><ImpactMap review={review} finding={selected} choose={controller.select}
-          showEvidence={() => changeTab("Evidence")} /></PanelBoundary>}
+        {label === "Impact map" && <PanelBoundary><div className="stack">
+          <ImpactMap review={review} finding={selected} choose={controller.select}
+            showEvidence={() => changeTab("Evidence")} />
+          <ImpactMapRelatedWork review={review} host={host} />
+        </div></PanelBoundary>}
         {label === "Evidence" && <EvidencePanel review={review} finding={selected} controller={controller} host={host} />}
         {label === "Simulate" && <SimulationPanel controller={controller} mitigate={() => {
           controller.useAlternative(true);

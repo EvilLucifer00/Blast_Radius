@@ -61,6 +61,14 @@ export interface RelatedWorkResult {
   readonly truncated: boolean;
 }
 
+export interface JiraRelatedWork {
+  readonly issueKey: IssueKey;
+  readonly title: string;
+  readonly relationship: string;
+  readonly direction: "inward" | "outward";
+  readonly source: "JIRA";
+}
+
 export interface SourceRevision {
   readonly sourceId: string;
   readonly version: string;
@@ -72,6 +80,8 @@ export interface EvidenceReference {
   readonly sourceId: string;
   readonly version: string;
   readonly title: string;
+  readonly retrievedAt?: string;
+  readonly href?: string;
 }
 
 export interface Finding {

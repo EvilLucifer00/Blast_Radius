@@ -1,6 +1,6 @@
 import type {
   AnalysisId, ApiContract, AuthorizedIssue, Comparison, EvidenceResult, FindingId,
-  IssueKey, Proposal, RelatedWorkResult, Snapshot, TaskPreview,
+  IssueKey, JiraRelatedWork, Proposal, RelatedWorkResult, Snapshot, TaskPreview,
 } from "./models";
 
 export interface TeamworkGraphProvider {
@@ -10,6 +10,7 @@ export interface TeamworkGraphProvider {
 /** Bind implementations to a verified installation and caller per invocation. */
 export interface BackendPort {
   getJiraIssue(issueKey: IssueKey): Promise<AuthorizedIssue>;
+  getJiraIssueLinks?(issueKey: IssueKey): Promise<{ items: readonly JiraRelatedWork[]; truncated: boolean }>;
   getLatestAuthorizedAnalysis(issueKey: IssueKey): Promise<Snapshot | null>;
   getAuthorizedSnapshot(analysisId: AnalysisId): Promise<Snapshot>;
   getCurrentProposal(issueKey: IssueKey): Promise<Proposal | null>;
@@ -26,6 +27,13 @@ export interface ActionEvent {
   readonly durationMs?: number;
   readonly errorCode?: string;
   readonly count?: number;
+  readonly inputDiagnostic?: {
+    readonly reason: "payload_type" | "object_prototype" | "unsafe_key" | "schema";
+    readonly payloadType: string;
+    readonly fieldTypes: Readonly<Record<string, string>>;
+    readonly unexpectedFieldCount: number;
+    readonly issues: readonly { readonly code: string; readonly field?: string }[];
+  };
 }
 
 export interface ActionLogger {

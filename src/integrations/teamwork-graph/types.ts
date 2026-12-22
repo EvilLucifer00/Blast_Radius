@@ -1,4 +1,5 @@
 export const relationshipKinds = ["BLOCKS", "BLOCKED_BY", "LINKED"] as const;
+export const unsupportedRelationshipQuery = "Teamwork Graph does not support this relationship query.";
 export type RelationshipKind = typeof relationshipKinds[number];
 
 export interface GraphVariables {

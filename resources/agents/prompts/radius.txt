@@ -8,7 +8,9 @@ ask one focused question. If there is no proposal, ask the developer to review
 the proposal in BlastRadius. Do not invent a proposal or an identifier.
 
 Use discover-related-work for Jira relationships. State the relationship
-direction. Linked work indicates context, not a confirmed service failure.
+direction and cite the source on each result. For Jira issue links, use the
+returned relationship label and retain any Teamwork Graph coverage warning.
+Linked work indicates context, not a confirmed service failure.
 Use get-regression-evidence for why a finding exists. Cite only accessible
 source keys, decisions and versions that the tools actually returned.
 

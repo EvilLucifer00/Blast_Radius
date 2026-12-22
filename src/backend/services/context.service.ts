@@ -2,7 +2,8 @@ import type { ConfluenceClient, ConfluencePageData } from "../integrations/confl
 import type { JiraClient } from "../integrations/jira.client";
 import type { TeamworkGraphProvider } from "../integrations/teamworkGraph.interface";
 import { NullTeamworkGraphProvider } from "../integrations/teamworkGraph.interface";
-import { graphEvidenceId, sha256Hex } from "../utils/helpers";
+import { unsupportedRelationshipQuery } from "../../integrations/teamwork-graph/types";
+import { graphEvidenceId, jiraLinkEvidenceId, sha256Hex } from "../utils/helpers";
 import { AppError } from "../shared/errors";
 import type {
   AnalysisContext,
@@ -121,8 +122,8 @@ export function createContextService(params: {
       Promise.allSettled(allPageIds.map((id) => confluence.getPage(id, input.retrievedAt))),
       Promise.allSettled([
         input.proposedContract ? (teamworkGraph.getRelatedWork?.(issue.key) ??
-          teamworkGraph.getRelatedWorkItems(issue.key).then(items => ({ items, complete: true, warnings: [] })))
-          : Promise.resolve({ items: [], complete: true, warnings: [] }),
+          teamworkGraph.getRelatedWorkItems(issue.key).then(items => ({ items, complete: true, warnings: [], retrievedAt: input.retrievedAt })))
+          : Promise.resolve({ items: [], complete: true, warnings: [], retrievedAt: input.retrievedAt }),
         input.proposedContract ? teamworkGraph.getDevelopmentArtifacts(issue.key) : Promise.resolve([]),
       ]),
     ]);
@@ -221,6 +222,7 @@ export function createContextService(params: {
     }
 
     // Teamwork Graph (optional enrichment)
+    let shouldFallbackToJiraLinks = false;
     if (teamworkGraph instanceof NullTeamworkGraphProvider && teamworkGraph.unavailable) {
       unavailableSources.push("TEAMWORK_GRAPH");
       warnings.push("Teamwork Graph provider is not configured (optional source).");
@@ -230,13 +232,19 @@ export function createContextService(params: {
         const { items, complete, warnings: graphWarnings } = relatedRes.value;
         if (!complete) unavailableSources.push("TEAMWORK_GRAPH");
         warnings.push(...graphWarnings);
+        shouldFallbackToJiraLinks =
+          Boolean(input.proposedContract) &&
+          !complete &&
+          items.length === 0 &&
+          graphWarnings.length > 0 &&
+          graphWarnings.every((warning) => warning === unsupportedRelationshipQuery);
         for (const item of items) {
           const ev: Evidence = {
             id: graphEvidenceId(item.key, item.title),
             source: "TEAMWORK_GRAPH",
             sourceId: item.key,
             title: item.title,
-            retrievedAt: input.retrievedAt,
+            retrievedAt: relatedRes.value.retrievedAt ?? input.retrievedAt,
           };
           if (item.url) ev.url = item.url;
           evidence.push(ev);
@@ -257,6 +265,44 @@ export function createContextService(params: {
           };
           if (art.url) ev.url = art.url;
           evidence.push(ev);
+        }
+      }
+    }
+
+    // Fall back to viewer-visible Jira issue links only when Teamwork Graph reports an unsupported query.
+    // Jira links remain context only with source "JIRA" and TEAMWORK_GRAPH stays in unavailableSources.
+    if (shouldFallbackToJiraLinks) {
+      const links = issue.links.filter((link) => link.key !== issue.key && link.type.trim());
+      if (links.length > 0) {
+        try {
+          const keys = [...new Set(links.map((link) => link.key))].slice(0, 25);
+          const visibleIssues = await jira.getLinkedIssues(keys);
+          const visibleByKey = new Map(visibleIssues.map((item) => [item.key, item]));
+          let added = 0;
+          for (const link of links) {
+            const linked = visibleByKey.get(link.key);
+            if (!linked) continue;
+            const relationship = link.type.trim().slice(0, 128);
+            const id = jiraLinkEvidenceId(linked.key, link.direction, relationship);
+            if (evidence.some((existing) => existing.id === id)) continue;
+            const directionLabel = link.direction === "inward" ? "Inward" : "Outward";
+            const summary = linked.summary.trim().slice(0, 200) || linked.key;
+            const ev: Evidence = {
+              id,
+              source: "JIRA",
+              sourceId: linked.key,
+              title: `${directionLabel} (${relationship}): ${summary}`,
+              retrievedAt: input.retrievedAt,
+            };
+            if (linked.updatedAt) ev.version = linked.updatedAt;
+            evidence.push(ev);
+            added += 1;
+          }
+          if (added > 0) {
+            warnings.push("Related work was checked in Jira issue links.");
+          }
+        } catch {
+          warnings.push("Jira issue links could not be retrieved.");
         }
       }
     }
