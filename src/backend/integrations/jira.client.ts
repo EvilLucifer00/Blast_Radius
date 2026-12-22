@@ -84,6 +84,7 @@ export interface JiraClient {
   linkIssues(params: { typeName: string; inwardIssueKey: string; outwardIssueKey: string }): Promise<void>;
   addComment(issueKey: string, text: string): Promise<void>;
   hasProjectAdminPermission(projectKey: string): Promise<boolean>;
+  hasProjectPermission(projectKey: string, permission: "ADMINISTER_PROJECTS" | "CREATE_ISSUES"): Promise<boolean>;
 }
 
 const DEFAULT_ISSUE_FIELDS = [
@@ -356,20 +357,21 @@ export function createJiraClient(http: HttpClient): JiraClient {
     });
   }
 
-  async function hasProjectAdminPermission(projectKey: string): Promise<boolean> {
+  async function hasProjectPermission(projectKey: string, permission: "ADMINISTER_PROJECTS" | "CREATE_ISSUES"): Promise<boolean> {
     const res = await http.requestJsonOrNull(
-      `/rest/api/3/mypermissions?projectKey=${encodeURIComponent(projectKey)}&permissions=ADMINISTER_PROJECTS`,
+      `/rest/api/3/mypermissions?projectKey=${encodeURIComponent(projectKey)}&permissions=${permission}`,
     );
     const parsed = z
       .object({
         permissions: z
           .object({
             ADMINISTER_PROJECTS: z.object({ havePermission: z.boolean() }).optional(),
+            CREATE_ISSUES: z.object({ havePermission: z.boolean() }).optional(),
           })
           .optional(),
       })
       .safeParse(res);
-    return parsed.success && parsed.data.permissions?.ADMINISTER_PROJECTS?.havePermission === true;
+    return parsed.success && parsed.data.permissions?.[permission]?.havePermission === true;
   }
 
   return {
@@ -382,6 +384,7 @@ export function createJiraClient(http: HttpClient): JiraClient {
     createIssue,
     linkIssues,
     addComment,
-    hasProjectAdminPermission,
+    hasProjectAdminPermission: projectKey => hasProjectPermission(projectKey, "ADMINISTER_PROJECTS"),
+    hasProjectPermission,
   };
 }

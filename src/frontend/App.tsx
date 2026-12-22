@@ -62,6 +62,39 @@ export function App({ client, host }: { client: Client; host: Host }) {
 
 const tabs = ["Overview", "Impact map", "Evidence", "Simulate", "Mitigation"] as const;
 type Tab = (typeof tabs)[number];
+
+function ProjectConfiguration({ save, reload }: {
+  save: (config: unknown) => Promise<Result<{ projectKey: string }>>; reload: () => void;
+}) {
+  const [source, setSource] = useState("");
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  return <details className="card"><summary>Project configuration</summary>
+    <form onSubmit={async event => {
+      event.preventDefault();
+      let config: unknown;
+      try { config = JSON.parse(source); }
+      catch { setMessage("Enter valid project configuration JSON."); return; }
+      setSaving(true);
+      setMessage("");
+      try {
+        const result = await save(config);
+        if (!result.ok) { setMessage(result.error.message); return; }
+        setSource("");
+        setMessage(`Saved configuration for ${result.data.projectKey}.`);
+        reload();
+      } catch { setMessage("Project configuration could not be saved."); }
+      finally { setSaving(false); }
+    }}>
+      <label>Project configuration JSON <textarea rows={8} value={source} required maxLength={200_000}
+        onChange={event => setSource(event.target.value)} disabled={saving} /></label>
+      <p>Saving replaces the configuration for this Jira project.</p>
+      <button disabled={saving || !source.trim()}>{saving ? "Saving…" : "Save project configuration"}</button>
+      <p role="status">{message}</p>
+    </form>
+  </details>;
+}
+
 function IssuePanel({ client, host, issueKey }: { client: Client; host: Host; issueKey: string }) {
   const controller = useReviewController(client, issueKey);
   const { state, draft, current } = controller;
@@ -88,6 +121,7 @@ function IssuePanel({ client, host, issueKey }: { client: Client; host: Host; is
     finally { radiusBusy.current = false; }
   }
   const accessError = Object.values(phases).find(phase => phase?.error?.code === "RESOURCE_UNAVAILABLE");
+  const saveConfiguration = client.saveProjectConfiguration;
   return <>
     <header className="panel-header">
       <div className="row"><span className="brand-mark" aria-hidden="true">◎</span><h1>BlastRadius</h1><span className="badge">{issueKey}</span></div>
@@ -95,6 +129,8 @@ function IssuePanel({ client, host, issueKey }: { client: Client; host: Host; is
     </header>
     <p role="status" className={radiusStatus ? "muted" : "sr-only"}>{radiusStatus}</p>
     {context?.title && <h2 className="issue-title">{context.title}</h2>}
+    {context?.canConfigure && saveConfiguration && <ProjectConfiguration
+      save={config => saveConfiguration(issueKey, config)} reload={controller.load} />}
     <Status phase={phases.context} busy="Loading issue context…" retry={controller.load} />
     {!context && accessError !== phases.context && <Status phase={accessError} busy="" retry={controller.load} />}
     <Status phase={phases.latest} busy="Loading saved review…" retry={context ? controller.latest : undefined} />

@@ -7,6 +7,7 @@ import { requestConfluencePathAsUser, requestJiraPathAsUser } from "./integratio
 import { createHttpClient } from "./integrations/http";
 import type { HttpTransport } from "./integrations/http";
 import { createJiraClient } from "./integrations/jira.client";
+import type { JiraClient } from "./integrations/jira.client";
 import type { TeamworkGraphProvider } from "./integrations/teamworkGraph.interface";
 import { NullTeamworkGraphProvider } from "./integrations/teamworkGraph.interface";
 import type { KeyValueStore } from "./repositories/kvs.interface";
@@ -18,6 +19,7 @@ import { createAuthorizationService } from "./services/authorization.service";
 import { createConfigurationService } from "./services/configuration.service";
 import { createContextService } from "./services/context.service";
 import { createMitigationService } from "./services/mitigation.service";
+import { createMitigationApprovals } from "./services/mitigationApproval.service";
 import { createSimulationService } from "./services/simulation.service";
 import type { BackendLogger } from "./utils/logger";
 
@@ -25,8 +27,9 @@ export interface ComposeBackendOptions {
   kvs: KeyValueStore;
   jiraTransport?: HttpTransport;
   confluenceTransport?: HttpTransport;
-  teamworkGraph?: TeamworkGraphProvider;
+  teamworkGraph?: TeamworkGraphProvider | ((jira: JiraClient) => TeamworkGraphProvider);
   logger?: BackendLogger;
+  panelAccountId?: string;
   now?: () => string;
 }
 
@@ -51,7 +54,8 @@ export function composeBackend(options: ComposeBackendOptions) {
     jira,
     confluence,
     configService,
-    teamworkGraph: options.teamworkGraph ?? new NullTeamworkGraphProvider(),
+    teamworkGraph: (typeof options.teamworkGraph === "function" ? options.teamworkGraph(jira) : options.teamworkGraph)
+      ?? new NullTeamworkGraphProvider(),
   });
   const analysisService = createAnalysisService({
     contextService,
@@ -66,7 +70,6 @@ export function composeBackend(options: ComposeBackendOptions) {
   });
   const mitigationService = createMitigationService({
     analysisService,
-    auth,
     jira,
     storage,
     ...(options.now ? { now: options.now } : {}),
@@ -89,9 +92,13 @@ export function composeBackend(options: ComposeBackendOptions) {
     actions: createBackendActions(services),
     issuePanelHandlers: createIssuePanelHandlers({
       storage,
+      jira,
+      contextService,
+      configService,
       analysisService,
       simulationService,
       mitigationService,
+      ...(options.panelAccountId && { approvals: createMitigationApprovals(options.kvs, jira, options.panelAccountId) }),
     }),
     member1BackendPort: createMember1BackendPort({
       jira,

@@ -6,6 +6,7 @@ import type { Evidence, JiraIssue } from "../shared/types";
 export interface AuthorizationService {
   assertCanReadIssue(issueKey: string): Promise<JiraIssue>;
   assertCanReadEvidencePages(evidence: readonly Evidence[]): Promise<void>;
+  assertCanReadGraphEvidence(evidence: readonly Evidence[]): Promise<void>;
   assertFreshSources(issueKey: string, expectedIssueUpdatedAt: string, evidence: readonly Evidence[]): Promise<void>;
   assertCanAdministerProject(projectKey: string): Promise<void>;
 }
@@ -86,6 +87,25 @@ export function createAuthorizationService(params: {
     }
   }
 
+  async function assertCanReadGraphEvidence(evidence: readonly Evidence[]): Promise<void> {
+    const related = new Set<string>();
+    for (const item of evidence) {
+      if (item.source !== "TEAMWORK_GRAPH") continue;
+      const ari = /^ari:cloud:jira:[a-zA-Z0-9-]{1,128}:issue\/([0-9]{1,64})$/.exec(item.sourceId);
+      if (ari?.[1]) related.add(ari[1]);
+      else if (/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(item.sourceId)) related.add(item.sourceId);
+      else throw new AppError("ACCESS_DENIED", "Stored graph evidence cannot be authorized.");
+    }
+    const issueIds = [...related];
+    try {
+      for (let offset = 0; offset < issueIds.length; offset += 8) {
+        await Promise.all(issueIds.slice(offset, offset + 8).map(id => jira.getJiraIssue(id)));
+      }
+    } catch {
+      throw new AppError("ACCESS_DENIED", "A related Jira issue is unavailable.");
+    }
+  }
+
   async function assertCanAdministerProject(projectKey: string): Promise<void> {
     const allowed = await jira.hasProjectAdminPermission(projectKey);
     if (!allowed) {
@@ -100,6 +120,7 @@ export function createAuthorizationService(params: {
   return {
     assertCanReadIssue,
     assertCanReadEvidencePages,
+    assertCanReadGraphEvidence,
     assertFreshSources,
     assertCanAdministerProject,
   };

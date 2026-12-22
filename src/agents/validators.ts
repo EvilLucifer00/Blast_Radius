@@ -52,7 +52,8 @@ const finding = z.strictObject({
   evidenceIds: z.array(key).max(100), recommendation: text,
 });
 const reference = z.strictObject({
-  id: key, source: z.enum(["JIRA", "CONFLUENCE", "TEAMWORK_GRAPH"]), sourceId: key, version, title: text,
+  id: key, source: z.enum(["JIRA", "CONFLUENCE", "TEAMWORK_GRAPH", "JSM", "CONTRACT", "DEMO"]),
+  sourceId: z.string().min(1).max(256), version, title: text,
 });
 const result = z.strictObject({
   risk: z.strictObject({
@@ -66,7 +67,7 @@ export const outputs = {
   snapshot: z.strictObject({
     analysisId: key.nullable(), issue, proposal, result,
     freshness: z.enum(["CURRENT", "STALE"]),
-    sourceRevisions: z.array(z.strictObject({ sourceId: key, version })),
+    sourceRevisions: z.array(z.strictObject({ sourceId: z.string().min(1).max(256), version })),
   }),
   evidence: z.strictObject({
     finding, sources: z.array(reference), coverage, expected: text.optional(), proposed: text.optional(),

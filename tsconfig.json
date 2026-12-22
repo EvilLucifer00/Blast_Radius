@@ -12,7 +12,6 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "forceConsistentCasingInFileNames": true,
-    "noEmit": true,
     "types": ["node"]
   },
   "include": ["src", "tests", "vite.config.ts", "vitest.config.ts"]

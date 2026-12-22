@@ -37,7 +37,7 @@ import type {
   MitigationTaskPreview,
   Severity,
 } from "../shared/types";
-import { extractProjectKey, nowIso } from "../utils/helpers";
+import { extractProjectKey, graphEvidenceId, nowIso } from "../utils/helpers";
 import type { AnalysisService } from "../services/analysis.service";
 import type { ContextService } from "../services/context.service";
 import type { MitigationService } from "../services/mitigation.service";
@@ -99,17 +99,12 @@ export function toSharedContract(contract: ApiContract): SharedApiContract {
 }
 
 export function toSharedEvidence(ev: Evidence): SharedEvidenceRef {
-  const source: SharedEvidenceRef["source"] =
-    ev.source === "CONFLUENCE"
-      ? "CONFLUENCE"
-      : ev.source === "TEAMWORK_GRAPH"
-        ? "TEAMWORK_GRAPH"
-        : "JIRA";
+  const configured = ev.source === "CONTRACT" || ev.source === "DEMO";
   return {
     id: ev.id,
-    source,
-    sourceId: ev.sourceId,
-    version: ev.version ?? "1",
+    source: ev.source,
+    sourceId: configured ? `${ev.source}:${ev.id}` : ev.sourceId,
+    version: ev.version ?? "unversioned",
     title: ev.title,
   };
 }
@@ -161,6 +156,9 @@ export function toSharedSnapshot(
   snapshot: AnalysisContext,
   freshness: "CURRENT" | "STALE" = "CURRENT",
 ): SharedSnapshot {
+  const result = toSharedAnalysisResult(analysis);
+  const revisions = new Map(result.evidence.map(({ sourceId, version }) => [sourceId, version]));
+  revisions.set(snapshot.issue.key, snapshot.issue.updatedAt);
   return {
     analysisId: analysis.analysisId || null,
     issue: {
@@ -173,14 +171,9 @@ export function toSharedSnapshot(
       baseline: toSharedContract(snapshot.existingContract),
       proposed: toSharedContract(snapshot.proposedContract),
     },
-    sourceRevisions: [
-      { sourceId: snapshot.issue.key, version: snapshot.issue.updatedAt },
-      ...analysis.evidence
-        .filter((e) => e.source === "CONFLUENCE" && e.version !== undefined)
-        .map((e) => ({ sourceId: e.sourceId, version: e.version! })),
-    ],
+    sourceRevisions: [...revisions].map(([sourceId, version]) => ({ sourceId, version })),
     freshness,
-    result: toSharedAnalysisResult(analysis),
+    result,
   };
 }
 
@@ -197,14 +190,15 @@ export function toSharedTaskPreview(preview: MitigationTaskPreview): SharedTaskP
 export function adaptMember1GraphProvider(
   provider: SharedTeamworkGraphProvider,
 ): BackendTeamworkGraphProvider {
+  async function getRelatedWork(issueKey: string) {
+    const result = await provider.getRelatedWorkItems(issueKey);
+    return { complete: result.complete, warnings: result.warnings, items: result.items.map(item => ({
+      key: item.ari, title: `${item.relationship}: ${item.title}`,
+    })) };
+  }
   return {
-    async getRelatedWorkItems(issueKey: string): Promise<RelatedWorkItem[]> {
-      const result = await provider.getRelatedWorkItems(issueKey);
-      return result.items.map((item) => ({
-        key: item.issueKey ?? item.ari,
-        title: `${item.relationship}: ${item.title}`,
-      }));
-    },
+    getRelatedWork,
+    async getRelatedWorkItems(issueKey: string): Promise<RelatedWorkItem[]> { return (await getRelatedWork(issueKey)).items; },
     async getDevelopmentArtifacts(): Promise<[]> {
       return [];
     },
@@ -235,13 +229,13 @@ export function createMember1BackendPort(deps: {
       const projectKey = extractProjectKey(issueKey);
       const latestId = await deps.storage.getLatestAnalysisId(projectKey, issueKey);
       if (!latestId) return null;
-      const { analysis, snapshot } = await deps.analysisService.getAuthorizedBundle(latestId);
+      const { analysis, snapshot } = await deps.analysisService.getAuthorizedBundle(latestId, true);
       if (!snapshot) return null;
       return toSharedSnapshot(analysis, snapshot);
     },
 
     async getAuthorizedSnapshot(analysisId: string): Promise<SharedSnapshot> {
-      const { analysis, snapshot } = await deps.analysisService.getAuthorizedBundle(analysisId);
+      const { analysis, snapshot } = await deps.analysisService.getAuthorizedBundle(analysisId, true);
       if (!snapshot) {
         throw new AppError("ANALYSIS_NOT_FOUND", `Snapshot for '${analysisId}' is unavailable.`);
       }
@@ -273,15 +267,19 @@ export function createMember1BackendPort(deps: {
       // Attach graph relationships from Member 1's single lookup as context evidence
       for (const item of graph.items) {
         context.evidence.push({
-          id: `twg:${item.issueKey ?? item.ari}`,
+          id: graphEvidenceId(item.ari, item.relationship),
           source: "TEAMWORK_GRAPH",
-          sourceId: item.issueKey ?? item.ari,
+          sourceId: item.ari,
           title: `${item.relationship}: ${item.title}`,
           retrievedAt: graph.retrievedAt,
         });
       }
       if (!graph.complete) {
         context.warnings.push(...graph.warnings);
+        context.unavailableSources.push("TEAMWORK_GRAPH");
+      } else {
+        context.unavailableSources = context.unavailableSources.filter(source => source !== "TEAMWORK_GRAPH");
+        context.warnings = context.warnings.filter(warning => warning !== "Teamwork Graph provider is not configured (optional source).");
       }
 
       const result = runAnalysisEngines(context, { analysisId: "", now: createdAt });
@@ -289,7 +287,7 @@ export function createMember1BackendPort(deps: {
     },
 
     async getAuthorizedEvidence(analysisId: string, findingId: string): Promise<SharedEvidenceResult> {
-      const { analysis } = await deps.analysisService.getAuthorizedBundle(analysisId);
+      const { analysis } = await deps.analysisService.getAuthorizedBundle(analysisId, true);
       const finding = analysis.findings.find((f) => f.id === findingId);
       if (!finding) {
         throw new AppError("INVALID_INPUT", `Finding '${findingId}' not found.`);
@@ -313,6 +311,7 @@ export function createMember1BackendPort(deps: {
       }
       const { analysis, snapshot: storedCtx } = await deps.analysisService.getAuthorizedBundle(
         snapshot.analysisId,
+        true,
       );
       if (!storedCtx) {
         throw new AppError("INSUFFICIENT_CONTEXT", "Snapshot unavailable for simulation.");
@@ -336,7 +335,7 @@ export function createMember1BackendPort(deps: {
       };
     },
 
-    async prepareReadOnly(snapshot: SharedSnapshot): Promise<readonly SharedTaskPreview[]> {
+    async prepareReadOnly(snapshot: SharedSnapshot, candidate?: SharedApiContract): Promise<readonly SharedTaskPreview[]> {
       if (!snapshot.analysisId) {
         throw new AppError("INVALID_INPUT", "Saved analysisId is required for mitigation preview.");
       }
@@ -344,6 +343,7 @@ export function createMember1BackendPort(deps: {
       const previews = await deps.mitigationService.prepareMitigation({
         analysisId: snapshot.analysisId,
         destinationProjectKey: projectKey,
+        ...(candidate && { candidate: fromSharedContract(candidate) }),
       });
       return previews.map(toSharedTaskPreview);
     },

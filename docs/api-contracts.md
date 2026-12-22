@@ -397,9 +397,11 @@ Read-only action handlers accepting primitive inputs (contracts passed as `propo
 ## Member 3 `IssuePanelApi` Compatibility (`src/backend/adapters/issuePanel.adapter.ts`)
 
 Provides `createIssuePanelHandlers(deps)` matching `src/shared/api.ts` (`IssuePanelApi`) and `src/frontend/forgeClient.ts`:
+- `getIssueContext({ issueKey })` -> authorized issue and editable baseline when the project is configured
+- `saveProjectConfiguration({ issueKey, config })` -> replaces the current issue's project configuration after a Jira project-admin permission check
 - `getLatestAnalysis({ issueKey })` -> `Observation<Snapshot | null>`
 - `analyzeChange({ proposal })` -> `Observation<Snapshot>`
 - `getEvidence({ analysisId, findingId })` -> `Observation<EvidenceResult>`
 - `simulateChange({ analysisId, scenario })` -> `Observation<Simulation>`
 - `prepareMitigation({ analysisId, scenario? })` -> `Observation<Preview>`
-- `commitMitigation(...)` -> returns `INTEGRATION_UNAVAILABLE` until server-issued approval tokens are finalized across Members 2 and 3.
+- `commitMitigation({ approvalId, selectedTaskIds })` -> reports created, failed and unknown tasks. The app issues an expiring approval with the preview and checks the viewer and task selection when the panel confirms it.

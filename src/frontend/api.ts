@@ -23,7 +23,7 @@ export function failure(code: ErrorCode, retryable = true, requestId?: string): 
 }
 export function success<T>(data: T): Result<T> { return { ok: true, data }; }
 
-export type Source = "JIRA" | "CONFLUENCE" | "TEAMWORK_GRAPH" | "CONTRACT" | "TEST" | "INCIDENT" | "BITBUCKET";
+export type Source = "JIRA" | "CONFLUENCE" | "TEAMWORK_GRAPH" | "CONTRACT" | "TEST" | "INCIDENT" | "BITBUCKET" | "JSM" | "DEMO";
 export interface Evidence {
   id: string; source: Source; title: string; ref?: string; href?: string; version?: string;
   excerpt?: string; retrievedAt?: string; evaluation?: "VIOLATED" | "SATISFIED" | "UNKNOWN";
@@ -66,9 +66,10 @@ export interface Creation {
   failed: { taskId: string; message: string }[];
   unknown: { taskId: string; message: string }[];
 }
-export interface IssueContext { issueKey: string; title?: string; proposal?: Proposal; canEdit?: boolean; canCreate?: boolean }
+export interface IssueContext { issueKey: string; title?: string; proposal?: Proposal; canEdit?: boolean; canCreate?: boolean; canConfigure?: boolean }
 export interface Client {
   getIssueContext(issueKey: string): Promise<Result<IssueContext>>;
+  saveProjectConfiguration?(issueKey: string, config: unknown): Promise<Result<{ projectKey: string }>>;
   getLatestAnalysis(issueKey: string): Promise<Result<Review | null>>;
   analyzeChange(proposal: Proposal): Promise<Result<Review>>;
   getEvidence(input: IssuePanelApi["getEvidence"]["input"]): Promise<Result<FindingEvidence>>;

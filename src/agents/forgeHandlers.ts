@@ -25,7 +25,10 @@ const accountIdPattern = /^[a-zA-Z0-9:_-]{1,128}$/;
 const cloudIdPattern = /^[a-zA-Z0-9-]{1,128}$/;
 
 function callerScope(platform: unknown, installation: InstallationContext, requestId: string): InvocationScope {
-  const accountId = platform && typeof platform === "object" && "accountId" in platform ? platform.accountId : undefined;
+  const context = platform && typeof platform === "object" ? platform : {};
+  const principal = "principal" in context ? context.principal : undefined;
+  const accountId = principal && typeof principal === "object" && "accountId" in principal ? principal.accountId
+    : "accountId" in context ? context.accountId : undefined;
   const sites = [...new Set(installation.cloudIds.filter((id): id is string => id !== undefined))];
   const [cloudId] = sites;
   if (typeof accountId !== "string" || !accountIdPattern.test(accountId) ||

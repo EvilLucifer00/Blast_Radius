@@ -2,6 +2,7 @@ import type { ConfluenceClient, ConfluencePageData } from "../integrations/confl
 import type { JiraClient } from "../integrations/jira.client";
 import type { TeamworkGraphProvider } from "../integrations/teamworkGraph.interface";
 import { NullTeamworkGraphProvider } from "../integrations/teamworkGraph.interface";
+import { graphEvidenceId, sha256Hex } from "../utils/helpers";
 import { AppError } from "../shared/errors";
 import type {
   AnalysisContext,
@@ -25,7 +26,7 @@ export interface ContextService {
   getIssueContext(issueKey: string): Promise<IssueAndService>;
   collectAnalysisContext(params: {
     issueKey: string;
-    proposedContract: ApiContract;
+    proposedContract?: ApiContract;
     retrievedAt: string;
   }): Promise<AnalysisContext>;
 }
@@ -37,7 +38,7 @@ export function createContextService(params: {
   teamworkGraph?: TeamworkGraphProvider;
 }): ContextService {
   const { jira, confluence, configService } = params;
-  const teamworkGraph = params.teamworkGraph ?? new NullTeamworkGraphProvider();
+  const teamworkGraph: TeamworkGraphProvider = params.teamworkGraph ?? new NullTeamworkGraphProvider();
 
   async function getIssueContext(issueKey: string): Promise<IssueAndService> {
     const issue = await jira.getJiraIssue(issueKey);
@@ -55,7 +56,7 @@ export function createContextService(params: {
 
   async function collectAnalysisContext(input: {
     issueKey: string;
-    proposedContract: ApiContract;
+    proposedContract?: ApiContract;
     retrievedAt: string;
   }): Promise<AnalysisContext> {
     const { issue, service, config } = await getIssueContext(input.issueKey);
@@ -119,8 +120,10 @@ export function createContextService(params: {
     const [pageResults, twgItemsResult] = await Promise.all([
       Promise.allSettled(allPageIds.map((id) => confluence.getPage(id, input.retrievedAt))),
       Promise.allSettled([
-        teamworkGraph.getRelatedWorkItems(issue.key),
-        teamworkGraph.getDevelopmentArtifacts(issue.key),
+        input.proposedContract ? (teamworkGraph.getRelatedWork?.(issue.key) ??
+          teamworkGraph.getRelatedWorkItems(issue.key).then(items => ({ items, complete: true, warnings: [] })))
+          : Promise.resolve({ items: [], complete: true, warnings: [] }),
+        input.proposedContract ? teamworkGraph.getDevelopmentArtifacts(issue.key) : Promise.resolve([]),
       ]),
     ]);
 
@@ -224,9 +227,12 @@ export function createContextService(params: {
     } else {
       const [relatedRes, artifactsRes] = twgItemsResult;
       if (relatedRes.status === "fulfilled") {
-        for (const item of relatedRes.value) {
+        const { items, complete, warnings: graphWarnings } = relatedRes.value;
+        if (!complete) unavailableSources.push("TEAMWORK_GRAPH");
+        warnings.push(...graphWarnings);
+        for (const item of items) {
           const ev: Evidence = {
-            id: `twg:${item.key}`,
+            id: graphEvidenceId(item.key, item.title),
             source: "TEAMWORK_GRAPH",
             sourceId: item.key,
             title: item.title,
@@ -262,32 +268,34 @@ export function createContextService(params: {
 
     // Resolve baseline contract matching proposedContract.id or service contractIds
     const existingContract =
-      contracts.find((c) => c.id === input.proposedContract.id) ??
-      contracts.find((c) => service.contractIds.includes(c.id));
+      contracts.find((c) => c.serviceId === service.id && service.contractIds.includes(c.id) &&
+        (!input.proposedContract || c.id === input.proposedContract.id));
 
     if (!existingContract) {
       throw new AppError(
         "CONTRACT_NOT_FOUND",
-        `Baseline contract '${input.proposedContract.id}' was not found for service '${service.id}'.`,
+        `A matching baseline contract was not found for service '${service.id}'.`,
         false,
       );
     }
 
-    if (input.proposedContract.serviceId !== service.id) {
+    if (input.proposedContract && (input.proposedContract.serviceId !== service.id ||
+        input.proposedContract.method !== existingContract.method || input.proposedContract.endpoint !== existingContract.endpoint)) {
       throw new AppError(
         "INVALID_CONTRACT",
-        `Proposed contract serviceId '${input.proposedContract.serviceId}' does not match source service '${service.id}'.`,
+        "The proposal does not match the baseline service, method and endpoint.",
         false,
       );
     }
 
     const ctx: AnalysisContext = {
+      configurationRevision: sha256Hex(JSON.stringify(config)),
       issue,
       sourceService: service,
       services: structuredClone(config.services),
       dependencies: structuredClone(config.dependencies),
       existingContract,
-      proposedContract: input.proposedContract,
+      proposedContract: input.proposedContract ?? existingContract,
       consumers,
       decisions,
       exceptions: structuredClone(config.exceptions),

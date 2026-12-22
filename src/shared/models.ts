@@ -68,7 +68,7 @@ export interface SourceRevision {
 
 export interface EvidenceReference {
   readonly id: EvidenceId;
-  readonly source: "JIRA" | "CONFLUENCE" | "TEAMWORK_GRAPH";
+  readonly source: "JIRA" | "CONFLUENCE" | "TEAMWORK_GRAPH" | "JSM" | "CONTRACT" | "DEMO";
   readonly sourceId: string;
   readonly version: string;
   readonly title: string;

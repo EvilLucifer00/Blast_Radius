@@ -1,4 +1,3 @@
-# Draft. Add the real app ID and implement referenced handlers and assets before Forge lint.
 modules:
   jira:issuePanel:
     - key: blastradius-issue-panel
@@ -131,7 +130,16 @@ resources:
 permissions:
   scopes:
     - read:graph:issue:jira
+    - read:jira-work
+    - write:jira-work
+    - read:page:confluence
+    - storage:app
 app:
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   runtime:
     name: nodejs22.x
   rovo:

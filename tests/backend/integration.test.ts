@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { composeBackend } from "../../src/backend/index";
+import { adaptMember1GraphProvider } from "../../src/backend/adapters/member1.adapter";
+import { createActions } from "../../src/agents/createActions";
+import { forgeClient } from "../../src/frontend/forgeClient";
 import { adfToText, extractAdfCodeBlocks, textToAdf } from "../../src/backend/integrations/adf";
 import { createConfluenceClient } from "../../src/backend/integrations/confluence.client";
 import { createHttpClient } from "../../src/backend/integrations/http";
@@ -298,6 +301,8 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
     createFailMode?: "timeout-found" | "timeout-missing" | "none";
     linkFailOnce?: boolean;
     extraRequiredField?: boolean;
+    panelAccountId?: string;
+    graph?: boolean;
   }) {
     const kvs = createInMemoryKvs();
     const createdIssues: { key: string; body: Record<string, unknown> }[] = [];
@@ -307,15 +312,23 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
     let issueUpdatedAt = options?.issueUpdatedAt ?? "2026-12-22T03:00:00.000Z";
     let confluenceVersion = options?.confluencePageVersion ?? 3;
     let confluenceStatus = options?.confluenceStatus ?? 200;
+    let relatedVisible = true;
 
     const jiraTransport: HttpTransport = async (path, init) => {
       if (path.includes("/mypermissions")) {
         return jsonResponse(200, {
-          permissions: { ADMINISTER_PROJECTS: { havePermission: options?.admin ?? true } },
+          permissions: { ADMINISTER_PROJECTS: { havePermission: options?.admin ?? true }, CREATE_ISSUES: { havePermission: true } },
         });
       }
       if (path.startsWith("/rest/api/3/issue/PAY-142")) {
         return jsonResponse(200, makeJiraIssuePayload({ updated: issueUpdatedAt }));
+      }
+      if (path.startsWith("/rest/api/3/issue/10043?")) {
+        return relatedVisible ? jsonResponse(200, { ...makeJiraIssuePayload(), id: "10043", key: "PAY-143" }) : jsonResponse(403, {});
+      }
+      const created = /^\/rest\/api\/3\/issue\/(PAY-\d+)\?/.exec(path)?.[1];
+      if (created && createdIssues.some(issue => issue.key === created)) {
+        return jsonResponse(200, { ...makeJiraIssuePayload(), key: created });
       }
       if (path.includes("/createmeta/PAY/issuetypes/10001")) {
         return jsonResponse(
@@ -389,18 +402,27 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
       });
     };
 
-    const backend = composeBackend({
+    const graph = { async getRelatedWorkItems() { return {
+      items: [{ ari: "ari:cloud:jira:site:issue/10043", title: "Follow-up issue", relationship: "BLOCKS" as const, source: "TEAMWORK_GRAPH" as const }],
+      complete: true, warnings: [], truncated: false, retrievedAt: DEMO_NOW,
+    }; } };
+    const backendOptions = {
       kvs,
       jiraTransport,
       confluenceTransport,
       logger: createNoopLogger(),
       now: () => DEMO_NOW,
-    });
+      ...(options?.graph && { teamworkGraph: adaptMember1GraphProvider(graph) }),
+    };
+    const backend = composeBackend({ ...backendOptions, ...(options?.panelAccountId && { panelAccountId: options.panelAccountId }) });
 
     return {
       backend,
       createdIssues,
       createdLinks,
+      graph,
+      panelFor: (accountId: string) => composeBackend({ ...backendOptions, panelAccountId: accountId }).issuePanelHandlers,
+      hideRelatedIssue: () => { relatedVisible = false; },
       setIssueUpdatedAt: (ts: string) => {
         issueUpdatedAt = ts;
       },
@@ -636,10 +658,54 @@ describe("end-to-end resolvers, authorization, simulation, mitigation, and actio
     }
 
     const commit = await env.backend.issuePanelHandlers.commitMitigation({
-      analysisId: impact.data.analysisId,
-      findingIds: [],
+      selectedTaskIds: [],
       approvalId: "test",
     });
     expect(commit.status).toBe("ERROR");
+  });
+
+  it("passes a panel snapshot through Radius and rechecks related Jira evidence on later reads", async () => {
+    const env = setupBackend({ graph: true });
+    await env.backend.resolvers.loadDemo({ projectKey: "PAY" });
+    const client = forgeClient((key, input) => env.backend.issuePanelHandlers[key](input));
+    const context = await client.getIssueContext("PAY-142");
+    if (!context.ok || !context.data.proposal) throw new Error("Expected editable authorized baseline");
+    const review = await client.analyzeChange({ ...context.data.proposal, proposed: scenarioAContract });
+    if (!review.ok || !review.data.analysisId) throw new Error(JSON.stringify(review));
+    expect(review.data.graph?.edges.length).toBeGreaterThan(0);
+    expect(review.data.evidence).toContainEqual(expect.objectContaining({ source: "TEAMWORK_GRAPH", title: "BLOCKS: Follow-up issue" }));
+    const finding = review.data.findings.find(item => item.type === "CONTRACT_BREAK")!;
+    expect(await client.getEvidence({ analysisId: review.data.analysisId, findingId: finding.id })).toMatchObject({ ok: true });
+    const actions = createActions({ backend: env.backend.member1BackendPort, graph: env.graph, logger: { record() {} } });
+    const analysisId = review.data.analysisId;
+    expect(await actions["investigate-change"]({ issueKey: "PAY-142", analysisId })).toMatchObject({ data: { analysisId } });
+    expect(await actions["simulate-change"]({ analysisId, scenario: "RESTORE_REMOVED_FIELDS" })).toHaveProperty("data");
+    expect(await actions["prepare-mitigation"]({ analysisId, scenario: "RESTORE_REMOVED_FIELDS" })).toMatchObject({ data: { createdIssues: [] } });
+    expect(env.createdIssues).toHaveLength(0);
+    env.hideRelatedIssue();
+    expect(await actions["investigate-change"]({ issueKey: "PAY-142", analysisId })).toMatchObject({ code: "RESOURCE_UNAVAILABLE" });
+  });
+
+  it("binds approval to the viewer and selected tasks and creates at most one Jira task on concurrent confirmation", async () => {
+    const env = setupBackend({ panelAccountId: "reviewer" });
+    await env.backend.resolvers.loadDemo({ projectKey: "PAY" });
+    const handlers = env.backend.issuePanelHandlers;
+    const client = forgeClient((key, input) => handlers[key](input));
+    const context = await client.getIssueContext("PAY-142");
+    if (!context.ok || !context.data.proposal) throw new Error("Expected an authorized baseline");
+    const review = await client.analyzeChange({ ...context.data.proposal, proposed: scenarioAContract });
+    if (!review.ok || !review.data.analysisId) throw new Error("Expected saved review");
+    const preview = await client.prepareMitigation({ analysisId: review.data.analysisId, scenario: "RESTORE_REMOVED_FIELDS" });
+    if (!preview.ok || !preview.data.previewId || !preview.data.tasks[0]?.id) throw new Error(JSON.stringify(preview));
+    const { previewId, tasks } = preview.data;
+    const selectedTaskIds = [tasks[0]!.id!];
+    expect(await env.panelFor("different-reviewer").commitMitigation({ approvalId: previewId, selectedTaskIds })).toMatchObject({ code: "RESOURCE_UNAVAILABLE" });
+    expect(await handlers.commitMitigation({ approvalId: previewId, selectedTaskIds: ["unapproved"] })).toMatchObject({ code: "INVALID_INPUT" });
+    expect(env.createdIssues).toHaveLength(0);
+    const request = { previewId, selectedTaskIds, idempotencyKey: "fixture" };
+    const results = await Promise.all([client.createMitigationTasks(request), client.createMitigationTasks(request)]);
+    expect(results).toContainEqual(expect.objectContaining({ ok: true, data: expect.objectContaining({ created: [{ taskId: selectedTaskIds[0], issueKey: "PAY-301" }] }) }));
+    expect(results.filter(result => result.ok)).toHaveLength(1);
+    expect(env.createdIssues).toHaveLength(1);
   });
 });

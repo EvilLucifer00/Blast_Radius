@@ -3,6 +3,7 @@ import type { StorageRepository } from "../repositories/storage.repository";
 import { AppError, toSafeError } from "../shared/errors";
 import type {
   AnalysisResult,
+  ApiContract,
   Finding,
   MitigationRecord,
   MitigationTaskPreview,
@@ -12,7 +13,7 @@ import type {
 import { buildOperationId, nowIso } from "../utils/helpers";
 import { parseProjectKey } from "../validators/schemas";
 import type { AnalysisService } from "./analysis.service";
-import type { AuthorizationService } from "./authorization.service";
+import { runSimulation } from "../engines/simulation.engine";
 
 const SEVERITY_PRIORITY_MAP: Record<Severity, string> = {
   CRITICAL: "Highest",
@@ -152,30 +153,32 @@ export interface MitigationService {
   prepareMitigation(input: {
     analysisId: string;
     destinationProjectKey: string;
+    candidate?: ApiContract;
   }): Promise<MitigationTaskPreview[]>;
   createMitigationTasks(input: {
     analysisId: string;
     destinationProjectKey: string;
     taskRefs: readonly string[];
+    candidate?: ApiContract;
   }): Promise<MitigationTaskResult[]>;
 }
 
 export function createMitigationService(params: {
   analysisService: AnalysisService;
-  auth: AuthorizationService;
   jira: JiraClient;
   storage: StorageRepository;
   now?: () => string;
 }): MitigationService {
-  const { analysisService, auth, jira, storage } = params;
+  const { analysisService, jira, storage } = params;
   const getNow = params.now ?? nowIso;
 
   async function prepareMitigation(input: {
     analysisId: string;
     destinationProjectKey: string;
+    candidate?: ApiContract;
   }): Promise<MitigationTaskPreview[]> {
     const destinationProjectKey = parseProjectKey(input.destinationProjectKey);
-    const { analysis, snapshot } = await analysisService.getAuthorizedBundle(input.analysisId);
+    const { analysis, snapshot } = await analysisService.getAuthorizedBundle(input.analysisId, true);
     if (!snapshot) {
       throw new AppError(
         "INSUFFICIENT_CONTEXT",
@@ -184,19 +187,20 @@ export function createMitigationService(params: {
       );
     }
 
-    // Re-check source freshness before preview
-    await auth.assertFreshSources(analysis.issueKey, snapshot.issue.updatedAt, analysis.evidence);
-
-    return buildPreviews(analysis, destinationProjectKey);
+    const selected = input.candidate ? runSimulation({ baseContext: snapshot, beforeResult: analysis,
+      proposedContract: input.candidate, scenarioName: "Mitigation alternative", simulationId: "preview", now: analysis.createdAt,
+    }).afterResult : analysis;
+    return buildPreviews({ ...selected, analysisId: analysis.analysisId }, destinationProjectKey);
   }
 
   async function createMitigationTasks(input: {
     analysisId: string;
     destinationProjectKey: string;
     taskRefs: readonly string[];
+    candidate?: ApiContract;
   }): Promise<MitigationTaskResult[]> {
     const destinationProjectKey = parseProjectKey(input.destinationProjectKey);
-    const { analysis, snapshot, projectKey } = await analysisService.getAuthorizedBundle(input.analysisId);
+    const { analysis, snapshot, projectKey } = await analysisService.getAuthorizedBundle(input.analysisId, true);
     if (!snapshot) {
       throw new AppError(
         "INSUFFICIENT_CONTEXT",
@@ -205,11 +209,11 @@ export function createMitigationService(params: {
       );
     }
 
-    // Freshness gate before any write
-    await auth.assertFreshSources(analysis.issueKey, snapshot.issue.updatedAt, analysis.evidence);
-
     // Rebuild task previews exclusively on server from stored analysis
-    const previews = buildPreviews(analysis, destinationProjectKey);
+    const selected = input.candidate ? runSimulation({ baseContext: snapshot, beforeResult: analysis,
+      proposedContract: input.candidate, scenarioName: "Mitigation alternative", simulationId: "preview", now: analysis.createdAt,
+    }).afterResult : analysis;
+    const previews = buildPreviews({ ...selected, analysisId: analysis.analysisId }, destinationProjectKey);
     const previewByRef = new Map(previews.map((p) => [p.taskRef, p]));
 
     // Validate requested refs before calling create metadata

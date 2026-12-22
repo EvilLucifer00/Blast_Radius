@@ -184,6 +184,7 @@ export interface JiraIssue {
 }
 
 export interface AnalysisContext {
+  configurationRevision?: string;
   issue: JiraIssue;
   sourceService: Service;
   services: Service[];

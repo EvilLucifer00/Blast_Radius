@@ -4,6 +4,7 @@ import { isValidKvsKey, serializedByteSize } from "../utils/helpers";
 
 export interface KvsSetOptions {
   keyPolicy?: "FAIL_IF_EXISTS" | "OVERRIDE";
+  ttl?: { value: number; unit: "MINUTES" };
 }
 
 export interface KvsQueryResult<T = unknown> {

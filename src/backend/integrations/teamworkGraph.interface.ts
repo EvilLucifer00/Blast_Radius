@@ -13,6 +13,7 @@ export interface DevelopmentArtifact {
 
 export interface TeamworkGraphProvider {
   getRelatedWorkItems(issueKey: string): Promise<RelatedWorkItem[]>;
+  getRelatedWork?(issueKey: string): Promise<{ items: RelatedWorkItem[]; complete: boolean; warnings: readonly string[] }>;
   getDevelopmentArtifacts(issueKey: string): Promise<DevelopmentArtifact[]>;
 }
 

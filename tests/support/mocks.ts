@@ -25,6 +25,8 @@ export function createAgentMocks() {
 
 export function createIssuePanelMock(overrides: Partial<Handlers<IssuePanelApi>> = {}): Handlers<IssuePanelApi> {
   return {
+    getIssueContext: unexpectedCall,
+    saveProjectConfiguration: unexpectedCall,
     getLatestAnalysis: unexpectedCall,
     analyzeChange: unexpectedCall,
     getEvidence: unexpectedCall,

@@ -86,17 +86,15 @@ Embed JSON inside Confluence `codeBlock` nodes. Every block must carry `"kind": 
 }
 ```
 
-## Remaining Human Actions (Do Not Automate)
+## Development smoke test
 
-1. Install `@forge/kvs` in root `package.json` and add scopes `read:jira-work`, `write:jira-work`, `read:page:confluence`, `storage:app` in `manifest.yml`.
-2. Wire `composeBackend` into `src/index.ts` and `createMember1BackendPort` into `src/agents/index.ts`.
-3. `forge login`, `forge deploy`, and `forge install` on Jira and Confluence.
-4. Create Jira project `PAY`, issue `PAY-142`, and components; create Confluence pages using the templates above and configure page IDs.
-5. Verify live end-to-end: analyze, simulate, create tasks, repeat create (no duplicates).
+Deploy only after approval. Install on Jira and connect Confluence on the same site. On a synthetic Jira issue, a project administrator can open **Project configuration** in the panel and save the configuration described in `docs/api-contracts.md`. Paste the configuration object, including the real same-site Confluence page IDs. Saving replaces the Jira project's BlastRadius configuration.
+
+Analyze a draft and record its saved analysis ID. Confirm the graph relationship direction and evidence sources, run a simulation, and ask Radius to inspect the same saved analysis. In Rovo Studio, invoke a tool using the saved analysis and verify its result independently. Verify that dismissing mitigation confirmation creates no Jira task. An approved single-task test should check the returned issue key and link in Jira.
 
 ## Known Limitations (P0)
 
 - P1 factors (`incident` and `conflict`) return `null` and appear in `risk.missing`.
 - Nested contract field definitions and OpenAPI import are deferred to P2.
-- `commitMitigation` in `IssuePanelApi` adapter returns `INTEGRATION_UNAVAILABLE` until server-issued approval tokens are finalized across Members 2 and 3.
+- Jira task creation requires a viewer-bound, expiring preview approval and an explicit panel confirmation. Agent and MCP actions only generate read-only previews.
 - Live Jira/Confluence API calls and Forge KVS behavior have not been verified against a live Atlassian site in this environment.

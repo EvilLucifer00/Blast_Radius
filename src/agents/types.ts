@@ -1,4 +1,5 @@
 import type { Failure, FailureCode } from "../shared/api";
+import { AppError, toIntegrationFailureCode } from "../backend/shared/errors";
 
 const messages: Record<FailureCode, string> = {
   INVALID_INPUT: "Supply one Jira issue key or the required analysis, finding, and scenario inputs.",
@@ -18,7 +19,7 @@ export class ActionError extends Error {
 }
 
 export function failure(error: unknown): Failure {
-  const code = error instanceof ActionError ? error.code : "INTERNAL_ERROR";
+  const code = error instanceof ActionError ? error.code : error instanceof AppError ? toIntegrationFailureCode(error) : "INTERNAL_ERROR";
   return {
     status: code === "PROPOSAL_REQUIRED" || code === "SNAPSHOT_REQUIRED" ? "INPUT_REQUIRED" : "ERROR",
     code,

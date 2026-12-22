@@ -13,6 +13,7 @@ import {
   extractProjectKey,
   nowIso,
   parseIssueKeyFromAnalysisId,
+  sha256Hex,
 } from "../utils/helpers";
 import { parseApiContract, parseIssueKey, parseKvsId } from "../validators/schemas";
 import type { AuthorizationService } from "./authorization.service";
@@ -28,7 +29,7 @@ export interface AuthorizedAnalysisBundle {
 export interface AnalysisService {
   analyzeChange(input: { issueKey: string; proposedContract: unknown }): Promise<AnalysisResult>;
   getAnalysis(analysisId: string): Promise<AnalysisResult>;
-  getAuthorizedBundle(analysisId: string): Promise<AuthorizedAnalysisBundle>;
+  getAuthorizedBundle(analysisId: string, requireFresh?: boolean): Promise<AuthorizedAnalysisBundle>;
   getImpactGraph(analysisId: string): Promise<GraphDTO>;
   getFindingEvidence(analysisId: string, findingId: string): Promise<Evidence[]>;
   getHistory(issueKey: string, cursor?: string): Promise<{ items: HistoryItem[]; nextCursor: string | null }>;
@@ -75,7 +76,7 @@ export function createAnalysisService(params: {
     return result;
   }
 
-  async function getAuthorizedBundle(rawAnalysisId: string): Promise<AuthorizedAnalysisBundle> {
+  async function getAuthorizedBundle(rawAnalysisId: string, requireFresh = false): Promise<AuthorizedAnalysisBundle> {
     const analysisId = parseKvsId(rawAnalysisId, "analysisId");
     const parsed = parseIssueKeyFromAnalysisId(analysisId);
     if (!parsed) {
@@ -91,9 +92,18 @@ export function createAnalysisService(params: {
     }
 
     // Confirm user can read every Confluence page cited as evidence
-    await auth.assertCanReadEvidencePages(analysis.evidence);
+    await Promise.all([auth.assertCanReadEvidencePages(analysis.evidence), auth.assertCanReadGraphEvidence(analysis.evidence)]);
 
     const snapshot = await storage.getSnapshot(parsed.projectKey, analysisId);
+    if (requireFresh && snapshot) {
+      await auth.assertFreshSources(parsed.issueKey, snapshot.issue.updatedAt, analysis.evidence);
+      if (snapshot.configurationRevision) {
+        const current = await storage.getConfig(parsed.projectKey);
+        if (!current || sha256Hex(JSON.stringify(current)) !== snapshot.configurationRevision) {
+          throw new AppError("STALE_ANALYSIS", "The project configuration changed. Run analysis again.");
+        }
+      }
+    }
     return {
       analysis,
       snapshot,

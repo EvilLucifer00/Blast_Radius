@@ -1,4 +1,4 @@
-import api, { route } from "@forge/api";
+import api, { assumeTrustedRoute, route } from "@forge/api";
 
 // Narrow JS boundary to isolate @forge/api declaration conflict with exactOptionalPropertyTypes.
 export function requestAsUser(pathTemplate, params, init) {
@@ -12,9 +12,16 @@ export function requestConfluenceAsUser(pathTemplate, params, init) {
 }
 
 export function requestJiraPathAsUser(pathWithQuery, init) {
-  return api.asUser().requestJira(route`${pathWithQuery}`, init);
+  const path = pathWithQuery.split("?", 1)[0];
+  if (!/^\/rest\/api\/3(?:\/[a-zA-Z0-9_-]+)+$/.test(path) || pathWithQuery.includes("#")) {
+    throw new Error("Invalid Jira REST path");
+  }
+  return api.asUser().requestJira(assumeTrustedRoute(pathWithQuery), init);
 }
 
 export function requestConfluencePathAsUser(pathWithQuery, init) {
-  return api.asUser().requestConfluence(route`${pathWithQuery}`, init);
+  if (!/^\/wiki\/api\/v2\/pages\/[0-9]+(?:\?body-format=atlas_doc_format)?$/.test(pathWithQuery)) {
+    throw new Error("Invalid Confluence page path");
+  }
+  return api.asUser().requestConfluence(assumeTrustedRoute(pathWithQuery), init);
 }

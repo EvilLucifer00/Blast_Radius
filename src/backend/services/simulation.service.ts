@@ -33,7 +33,7 @@ export function createSimulationService(params: {
     }
 
     const proposedContract = parseApiContract(input.proposedContract);
-    const { analysis, snapshot, projectKey } = await analysisService.getAuthorizedBundle(input.analysisId);
+    const { analysis, snapshot, projectKey } = await analysisService.getAuthorizedBundle(input.analysisId, true);
     if (!snapshot) {
       throw new AppError(
         "INSUFFICIENT_CONTEXT",
