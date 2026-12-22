@@ -4,6 +4,7 @@ modules:
     - key: blastradius-issue-panel
       title: BlastRadius
       resource: issue-panel
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
       resolver:
         function: issue-panel-resolver
   rovo:agent:
