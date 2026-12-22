@@ -4,6 +4,6 @@ Shared TypeScript workspace for an Atlassian Forge app that investigates Jira AP
 
 ## Local setup
 
-Use Node.js 22.12 or newer within the 22.x line and npm 10 or newer. From the repository root, run `npm install` for initial dependency resolution if there is no lockfile, or `npm ci` once a lockfile is available. Run `npm run check` for typechecking and tests. Once Member 3 adds the panel entry at `src/frontend/index.html`, run `npm run build:frontend` to build the Forge resource.
+Use Node.js 22.12 or newer within the 22.x line and npm 10 or newer. From the repository root, run `npm ci` to install locked dependencies and `npm run check` for typechecking and tests. Run `npm run build` (or `npm run build:frontend`) to generate the Jira panel resource in `dist/frontend`.
 
-Local checks use synthetic data and injected dependencies. A Forge CLI session and Jira credentials are unnecessary for these checks. The draft manifest requires the real shared application ID, implemented handlers, and built assets before hosted verification.
+Local tests use synthetic data and injected dependencies. The manifest identifies the registered shared Forge app. Hosted verification requires the issue-panel resolver export and authorized backend services for the panel and Radius actions.

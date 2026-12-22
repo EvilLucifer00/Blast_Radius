@@ -8,6 +8,7 @@
     "npm": ">=10"
   },
   "scripts": {
+    "build": "npm run build:frontend",
     "build:frontend": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

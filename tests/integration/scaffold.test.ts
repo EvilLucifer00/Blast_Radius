@@ -8,7 +8,7 @@ describe("shared scaffold", () => {
   it("keeps the planned Rovo tools read-only and excludes mitigation from MCP", () => {
     const manifest = parse(readFileSync(new URL("../../manifest.yml", import.meta.url), "utf8"));
     expect(manifest.app.runtime.name).toBe("nodejs22.x");
-    expect(manifest.app).not.toHaveProperty("id");
+    expect(manifest.app.id).toMatch(/^ari:cloud:ecosystem::app\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
     expect(manifest).not.toHaveProperty("remotes");
     expect(manifest.permissions).not.toHaveProperty("external");
 
