@@ -15,6 +15,7 @@
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
     "@forge/api": "8.6.1",
     "@forge/bridge": "^5.0.0",
     "@forge/kvs": "2.1.5",
