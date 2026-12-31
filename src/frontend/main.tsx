@@ -16,5 +16,5 @@ async function start() {
   root.render(<PanelBoundary><App {...runtime} /></PanelBoundary>);
 }
 void start().catch(() => {
-  root.render(<PanelBoundary><p role="alert">Open BlastRadius from a Jira issue. For local development, use the mock command in the frontend handoff.</p></PanelBoundary>);
+  root.render(<PanelBoundary><p role="alert">Open BlastRadius from a Jira issue. For local development, use the mock command in the frontend README.</p></PanelBoundary>);
 });

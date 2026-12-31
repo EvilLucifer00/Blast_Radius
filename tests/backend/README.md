@@ -1,3 +1,3 @@
-# backend
+# Backend tests
 
-Member 2 backend tests. See [module ownership](../../docs/architecture.md).
+See the [test guide](../README.md) for suite coverage and commands.

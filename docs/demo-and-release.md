@@ -4,7 +4,7 @@
 
 The existing Forge app is `bd89e183-c93d-41f5-9eb5-43586df60ff0`. The demo uses Jira, Confluence, and Rovo on the same Atlassian site. Each site and Forge environment needs its own project configuration and saved analysis.
 
-1. From the repository root, with Node.js 22 and a supported Forge CLI, run `npm ci`, `npm run check`, `npm run build`, and `forge lint`. Verify the Jira panel, Teamwork Graph evidence, Radius actions, and MCP tools on the development installation.
+1. From the repository root, with Node.js 22 and a supported Forge CLI, run `npm ci`, `npm run check`, `npm run build`, and `forge lint --environment development`. Verify the Jira panel, Teamwork Graph evidence, Radius actions, and MCP tools on the development installation.
 2. After the owner approves production deployment, run `forge deploy --environment production` and record the Forge version. Install and smoke-test that version on an owner-controlled site before sending an installation link to judges.
 3. In the [Atlassian developer console](https://developer.atlassian.com/console/myapps/), open **BlastRadius → Distribution → Distribution controls → Edit**. Choose **Sharing** for judges outside your organization, then fill in the app details and select **Save changes**. Select **Jira** and **Confluence**, copy the installation link, and share it with the judge who administers the target site. [Atlassian distribution instructions](https://developer.atlassian.com/platform/forge/distribute-your-apps/)
 
@@ -20,7 +20,7 @@ The existing Forge app is `bd89e183-c93d-41f5-9eb5-43586df60ff0`. The demo uses 
    ```
 
    In the JSON, put the actual Confluence page ID as a string in each of `contractPageIds`, `consumerPageIds`, and `decisionPageIds`. As project admin, open the first Jira issue, open **BlastRadius → Project configuration**, paste the JSON, and select **Save project configuration**.
-5. In the candidate response contract, rename `amount` to `total_amount` and retain the field type and required flag. Select **Analyze impact**. Record the saved analysis ID from **Mitigation**. Open **Evidence** and **Impact map** and check the **Teamwork Graph** record for the linked Jira issue, its direction, source reference, and retrieval time. Open the Jira source link to confirm it matches the issue selected in step 2. If the scope is granted and the link is visible in Jira but the query returns zero rows, retain that result and recheck after indexing. A Jira link does not establish a runtime dependency.
+5. In the candidate response contract, rename `amount` to `total_amount` and retain the field type and required flag. Select **Analyze impact**. Record the saved analysis ID from **Mitigation**. Open **Evidence** and **Impact map** and check the related Jira record for the linked issue, its direction, source reference, and retrieval time. Check the source label for Teamwork Graph or Jira issue-link fallback, and retain any Graph coverage warning. Open the Jira source link to confirm it matches the issue selected in step 2. If the scope is granted and the link is visible in Jira but the query returns zero rows, retain that result and recheck after indexing. A Jira link does not establish a runtime dependency.
 6. In **Simulate**, choose **Restore removed response fields** and inspect resolved, remaining, and introduced findings. Preserve any coverage warnings. The shared development demo previously reported risk 65/100 → 0/100 and seven resolved findings. Use the new site's actual result when reporting the demo.
 
 ## Radius and MCP verification

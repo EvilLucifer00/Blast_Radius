@@ -54,7 +54,7 @@ export function App({ client, host }: { client: Client; host: Host }) {
     {host.mockNotice && <aside className="mock-banner">{host.mockNotice}</aside>}
     {context.key ? <IssuePanel key={context.key} client={client} host={host} issueKey={context.key} /> :
       context.error ? <section role="alert" className="card"><h1>BlastRadius</h1>
-        <p>Open BlastRadius from a Jira issue. For local development use the mock command in the frontend handoff.</p>
+        <p>Open BlastRadius from a Jira issue. For local development use the mock command in the frontend README.</p>
         <button onClick={() => { setContext({}); reader.current(); }}>Retry issue context</button></section>
         : <section className="card" role="status"><h1>BlastRadius</h1><p>Loading issue context…</p></section>}
   </main>;
