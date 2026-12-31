@@ -1,3 +1,3 @@
-# agent
+# Radius action tests
 
-Member 1 action tests. See [module ownership](../../docs/architecture.md).
+See the [test guide](../README.md) for suite coverage and commands.

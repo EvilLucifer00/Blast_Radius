@@ -1,3 +1,3 @@
-# frontend
+# Issue panel tests
 
-Member 3 issue-panel tests. See [module ownership](../../docs/architecture.md).
+See the [test guide](../README.md) for suite coverage and commands.

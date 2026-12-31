@@ -99,7 +99,13 @@ ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
 
-#plans
-frontend_plan.md
-skills-lock.json
-.agents
+# Local planning and agent handoffs
+/.agents/
+/skills-lock.json
+/plan.md
+/frontend_plan.md
+/requirements.txt
+/docs/remaining-plan.md
+/docs/decisions-log.md
+/docs/member1.md
+/docs/member3.md

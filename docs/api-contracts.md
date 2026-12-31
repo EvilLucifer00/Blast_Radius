@@ -1,10 +1,10 @@
-# BlastRadius Backend API Contracts
+# BlastRadius backend API contracts
 
-This document specifies Member 2's canonical resolver API (`src/backend/resolvers/index.ts`), the action handlers exposed for Member 1 (`src/backend/actions/index.ts`), and the compatibility adapter for Member 3's `IssuePanelApi` (`src/backend/adapters/issuePanel.adapter.ts`).
+The resolver and action factory examples below describe internal backend interfaces. The deployed Jira Custom UI uses [the issue panel resolver contract](#deployed-issue-panel-resolvers). The [Radius guide](../src/agents/README.md#tool-reference) lists the deployed Rovo and MCP actions.
 
-## Response Envelope
+## Response envelope
 
-Every canonical resolver returns:
+Every internal resolver returns:
 
 ```ts
 type ApiResponse<T> =
@@ -16,7 +16,7 @@ Error codes: `INVALID_INPUT`, `ISSUE_NOT_FOUND`, `ACCESS_DENIED`, `CONTRACT_NOT_
 
 ---
 
-## Resolver Endpoints
+## Internal resolver handlers
 
 ### 1. `getIssueContext`
 - Request:
@@ -378,7 +378,7 @@ Returns `data: null` if no configuration exists yet.
 
 ---
 
-## Member 1 Action Handlers (`src/backend/actions/index.ts`)
+## Internal read-only action handlers (`src/backend/actions/index.ts`)
 
 Read-only action handlers accepting primitive inputs (contracts passed as `proposedContractJson` string). No action creates Jira issues. At most 10 findings are returned per action response alongside `risk`, `summary`, and `coverage`.
 
@@ -394,9 +394,10 @@ Read-only action handlers accepting primitive inputs (contracts passed as `propo
 
 ---
 
-## Member 3 `IssuePanelApi` Compatibility (`src/backend/adapters/issuePanel.adapter.ts`)
+## Deployed issue panel resolvers
 
-Provides `createIssuePanelHandlers(deps)` matching `src/shared/api.ts` (`IssuePanelApi`) and `src/frontend/forgeClient.ts`:
+The [Forge resolver](../src/backend/panelResolver.ts) exposes the following operations through the [shared panel API](../src/shared/api.ts). The panel submits Jira writes through `commitMitigation` with a viewer-bound approval.
+
 - `getIssueContext({ issueKey })` -> authorized issue and editable baseline when the project is configured
 - `saveProjectConfiguration({ issueKey, config })` -> replaces the current issue's project configuration after a Jira project-admin permission check
 - `getLatestAnalysis({ issueKey })` -> `Observation<Snapshot | null>`

@@ -1,3 +1,3 @@
-# teamwork-graph
+# Teamwork Graph tests
 
-Member 1 graph adapter tests. See [module ownership](../../docs/architecture.md).
+See the [test guide](../README.md) for suite coverage and commands.

@@ -1,3 +1,3 @@
-# integration
+# Cross-module tests
 
-Member 4 cross-module and live verification. See [module ownership](../../docs/architecture.md).
+See the [test guide](../README.md) for suite coverage and commands.

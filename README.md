@@ -1,64 +1,102 @@
 # BlastRadius
 
-**Investigate API changes before they ship — directly inside Jira, Confluence, Teamwork Graph, Rovo, and MCP.**
+BlastRadius is an Atlassian Forge app for reviewing proposed API changes inside Jira. It identifies consumer regressions, traces downstream impact, cites contract and policy evidence, and lets reviewers compare safer alternatives before deciding which mitigation tasks to create.
 
-BlastRadius is a native **Atlassian Forge** app (`nodejs22.x`, **Runs on Atlassian** eligible) that analyzes proposed API changes, maps confirmed breaking consumers and potential downstream impact, cites Confluence contracts and ADRs, simulates safer alternatives, and keeps humans in control of every Jira write.
+For example, renaming `amount` to `total_amount` in a payment response can break consumers that still require `amount`. The FinPay demo shows those findings alongside potentially affected downstream services and the applicable Confluence compatibility policy.
 
-> When someone opens a ticket like *"rename `amount` to `total_amount` on `POST /payments`"*, it looks harmless in isolation. BlastRadius catches the exact breaking consumers (`checkout-service`, `mobile-service`, `refund-service`), the downstream blast radius (`order-service`, `invoice-service`, `notification-service`), and the violated Confluence policy (`ADR-017`) before anything ships.
+## Review a change
 
-## Key Features
+1. Open **BlastRadius** on a Jira issue in a configured project. Edit the candidate contract and select **Analyze impact**.
+2. Use **Overview**, **Impact map**, and **Evidence** to inspect the score, trace directed dependencies, and open the sources behind individual findings.
+3. In **Simulate**, restore removed response fields, restore original field types, or restore the baseline. Compare resolved, remaining, and introduced findings against the saved review.
+4. In **Mitigation**, preview tasks for the original proposal or the selected alternative. Select the tasks to create and explicitly confirm in the panel.
+5. Use **Radius** to investigate the saved review in Rovo. The **BlastRadius Engineering Tools** MCP module exposes four investigation tools to supported consumers.
 
-- **Impact Analysis & Overview** — Deterministic weighted engineering heuristic (`0–100`) across Contract (`30`), Dependency (`20`), Decision (`20`), Incident (`15`), Testing (`10`), and Conflict (`5`), paired with recommendation status and explicit coverage warnings.
-- **Interactive Impact Map (Dagre)** — Visualizes the source service, confirmed direct breaks, potential transitive impacts, directed propagation paths, and **Related Jira work** from Atlassian **Teamwork Graph** (with graceful fallback to viewer-visible Jira issue links when needed).
-- **Evidence & ADR Provenance** — Cites provider contracts, consumer expectations, Jira issue links, and live Confluence pages (such as `ADR-017` Backward Compatibility Policy). Saved snapshots are re-authorized on subsequent reads and fail closed if viewer access is lost.
-- **Counterfactual Simulation** — Safely compare alternatives (e.g., `RESTORE_REMOVED_FIELDS`, `RESTORE_ORIGINAL_TYPES`, `RESTORE_BASELINE`) on a cloned contract against the same evidence revisions, showing resolved, remaining, and introduced findings.
-- **Human-Approved Mitigation** — Previews concrete follow-up Jira tasks tied to a saved analysis ID. Creating tasks requires `CREATE_ISSUES` permission, explicit human confirmation in the UI, a 10-minute approval record bound to the caller's `accountId`, and idempotency protection.
-- **Radius Rovo Agent** — Native `rovo:agent` (`radius-agent`) with five read-only `GET` actions: `investigate-change`, `discover-related-work`, `get-regression-evidence`, `simulate-change`, and `prepare-mitigation`.
-- **Reusable MCP Server** — Exposes `rovo:mcp` (`blastradius-mcp`, *BlastRadius Engineering Tools*) with the **four** read-only investigation tools (`prepare-mitigation` stays inside Radius for least privilege).
+## Architecture
 
-## Architecture & Runs on Atlassian
+```mermaid
+flowchart LR
+    JiraPanel["Jira issue panel<br/>React Custom UI"]
+    Radius["Radius<br/>Rovo agent"]
+    MCP["BlastRadius Engineering Tools<br/>Rovo MCP"]
+    subgraph Forge["Forge · Node.js 22"]
+        Resolver["Issue panel resolver"]
+        Agent["Read-only action handlers"]
+        Services["Backend services and authorization"]
+        Engines["Deterministic analysis engines"]
+        Graph["Teamwork Graph provider"]
+        Storage["Forge KVS"]
+        Resolver --> Services
+        Agent --> Services
+        Agent --> Graph
+        Services --> Engines
+        Services --> Graph
+        Services --> Storage
+    end
+    JiraPanel -->|Forge Bridge| Resolver
+    Radius -->|Five GET actions| Agent
+    MCP -->|Four GET tools| Agent
+    Services -->|Viewer context| Jira["Jira REST"]
+    Services -->|Viewer reads| Confluence["Confluence REST"]
+    Graph -->|Viewer reads| TG["Teamwork Graph"]
+```
 
-BlastRadius runs entirely on Atlassian Forge with **no external backend servers, no external databases, no third-party LLM API keys, no external analytics, and no configured egress URLs**.
+Jira and Confluence supply work items and versioned evidence. Forge KVS stores project configuration, saved analyses, panel simulations, approvals, and task creation records. The manifest configures five scopes and no external egress. Project configuration requires `ADMINISTER_PROJECTS`. The [architecture guide](docs/architecture.md) explains composition and authorization boundaries. The [privacy policy](PRIVACY.md) lists the stored data and scopes.
 
-- **App ID:** `ari:cloud:ecosystem::app/bd89e183-c93d-41f5-9eb5-43586df60ff0`
-- **Runtime:** `nodejs22.x`
-- **Minimal OAuth scopes (5):**
-  - `read:jira-work` — read viewer-accessible Jira issues, fields, and links
-  - `write:jira-work` — create/link mitigation tasks only after explicit human approval in the UI
-  - `read:page:confluence` — read configured Confluence contract, consumer, and decision pages
-  - `read:graph:issue:jira` — query viewer-visible Jira relationships via Teamwork Graph
-  - `storage:app` — store config, snapshots, simulations, idempotency records, and 10-minute approvals in `@forge/kvs`
-- **Access control:** All Jira, Confluence, and Teamwork Graph reads run under `asUser()`. Project configuration updates require `ADMINISTER_PROJECTS`.
+## Review state
 
-See [docs/architecture.md](docs/architecture.md) for module ownership, dependency boundaries, and composition details.
+```mermaid
+stateDiagram-v2
+    state "Proposal ready" as Draft
+    state "Saved review available" as Review
+    state "Alternative evaluated" as Alternative
+    state "Preview ready for confirmation" as Preview
+    state "Submitting selected tasks" as Submitting
+    state "Creation outcome" as Outcome
+    state "Review needs reanalysis" as Stale
 
-## Honest Caveats
+    [*] --> Draft: Load configured baseline
+    [*] --> Review: Open authorized saved review
+    Draft --> Review: Analyze and save
+    Review --> Alternative: Simulate a preset
+    Review --> Preview: Prepare original proposal
+    Alternative --> Preview: Prepare selected alternative
+    Preview --> Preview: Dismiss confirmation
+    Preview --> Submitting: Confirm selected tasks
+    Submitting --> Outcome: Report created, failed, or unknown
+    Preview --> Stale: Approval expires
+    Review --> Stale: Edit proposal or detect stale sources
+    Stale --> Review: Analyze and save again
+```
 
-- The risk score (e.g., `65/100`) is a deterministic engineering heuristic, **not** an outage probability.
-- Simulations (e.g., `65 → 0`) are counterfactual — they do not edit code, deploy services, or satisfy elapsed deprecation cycles.
-- Linked Jira issues provide investigation context, not proof of a runtime dependency or production failure.
-- If Teamwork Graph returns transient or unsupported errors during tenant indexing, BlastRadius falls back to viewer-visible Jira issue links (`source: "JIRA"`) while keeping `TEAMWORK_GRAPH` coverage honestly marked incomplete/partial.
-- Radius and MCP tools are strictly read-only; mitigation tasks are created only after explicit human approval in the BlastRadius UI.
+Simulation and mitigation require a saved review. Task creation requires Jira `CREATE_ISSUES` permission and a single-use approval bound to the viewer, analysis, candidate scenario, and allowed tasks. The approval expires after 10 minutes. The backend rechecks access and source freshness before creating and linking tasks.
 
-## Local Setup & Verification
+## Interpreting results
 
-Use **Node.js 22.x** (`>=22.12 <23`) and **npm 10+**.
+- The **0–100 risk score** is a weighted engineering heuristic. Contract, dependency, decision, incident, testing, and conflict factors contribute up to 30, 20, 20, 15, 10, and 5 points respectively. Missing factors appear in the coverage details.
+- **Consumer contracts** establish compatibility findings. Declared service dependencies trace potential downstream effects. **Related Jira work** provides investigation context. Eligible Teamwork Graph failures can fall back to visible Jira issue links while retaining incomplete Graph coverage.
+- **Simulations** evaluate a cloned candidate against the saved evidence. Review coverage and source revisions alongside the score delta before acting on a result.
+
+## Local development
+
+Use Node.js 22 (`>=22.12 <23`) and npm 10 or later. Run from the repository root.
 
 ```sh
 npm ci
-npm run check   # tsc --noEmit + vitest run (8 test files, 78 tests)
-npm run build   # builds the Jira issue panel into dist/frontend
-forge lint      # requires @forge/cli
+npm run check
+npm run build
 ```
 
-Local tests use synthetic data and injected dependencies. Hosted verification requires authorized Forge deployment and Jira/Confluence site access.
+`npm run check` runs TypeScript and Vitest. `npm run build` produces the Jira Custom UI resource in `dist/frontend`. The [frontend guide](src/frontend/README.md) includes the local mock preview. For hosted setup, Forge lint, and demo verification, follow the [demo and release guide](docs/demo-and-release.md).
 
-## Documentation & Links
+## Repository guide
 
-- [Demo and release guide (judge setup)](docs/demo-and-release.md)
-- [Confluence demo evidence JSON blocks](docs/demo-confluence-evidence.md)
-- [Demo video script (5-min & 3-min cuts)](docs/demo-video-script.md)
-- [Module ownership and architecture](docs/architecture.md)
-- [Remaining tasks & handoff plan](docs/remaining-plan.md)
-- [Privacy policy](PRIVACY.md)
-- [Original Member 1 implementation plan](plan.md)
+| Path | What it contains |
+| --- | --- |
+| [`src/frontend/`](src/frontend/README.md) | Jira issue panel, review workflow, Forge Bridge, and local mock |
+| [`src/backend/`](src/backend/README.md) | Analysis engines, integrations, authorization, storage, and mitigation |
+| [`src/agents/`](src/agents/README.md) | Radius actions, runtime validation, and MCP tool mapping |
+| [`src/integrations/teamwork-graph/`](src/integrations/teamwork-graph/README.md) | Viewer-scoped related-work queries and relationship mapping |
+| [`src/shared/`](src/shared) | Transport types and injectable ports |
+| [`tests/`](tests/README.md) | Unit, integration, and local browser checks |
+| [`docs/`](docs/README.md) | Architecture, API reference, demo evidence, and release instructions |
